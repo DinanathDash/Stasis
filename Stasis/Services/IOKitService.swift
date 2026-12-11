@@ -537,7 +537,8 @@ class IOKitService {
 
         var portGroups: [UInt32: [AccessoryType]] = [:]
 
-        if result == kIOReturnSuccess {
+        if result == kIOReturnSuccess, iterator != 0 {
+            defer { IOObjectRelease(iterator) }
             var service = IOIteratorNext(iterator)
             while service != 0 {
                 if let name = IORegistryEntryCreateCFProperty(service, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
