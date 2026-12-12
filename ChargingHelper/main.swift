@@ -12,11 +12,14 @@ do {
     adapter = try SMCAdapter.probe()
 } catch {
     logger.fault("Failed to probe SMC capabilities: \(error.localizedDescription)")
+    ChargingHelperLogger.flush()
     exit(1)
 }
 
 class ServiceDelegate: NSObject, NSXPCListenerDelegate {
     let helper: ChargingHelper
+    private let connectionLock = NSLock()
+    private var activeConnections = 0
 
     init(helper: ChargingHelper) {
         self.helper = helper
@@ -73,13 +76,32 @@ class ServiceDelegate: NSObject, NSXPCListenerDelegate {
 
         logger.info("XPC connection accepted from valid Stasis process")
 
+        connectionLock.lock()
+        activeConnections += 1
+        connectionLock.unlock()
+
+        Task { @MainActor in
+            ChargingPowerEvents.start()
+        }
+
         newConnection.exportedInterface = NSXPCInterface(
             with: (any ChargingHelperProtocol).self
         )
         newConnection.exportedObject = helper
 
-        newConnection.invalidationHandler = {
-            logger.info("XPC connection invalidated. Resetting to safe defaults and stopping power events.")
+        newConnection.invalidationHandler = { [weak self] in
+            guard let self else { return }
+            self.connectionLock.lock()
+            self.activeConnections = max(0, self.activeConnections - 1)
+            let remaining = self.activeConnections
+            self.connectionLock.unlock()
+
+            guard remaining == 0 else {
+                logger.info("Secondary XPC connection invalidated (\(remaining) active remaining).")
+                return
+            }
+
+            logger.info("Last XPC connection invalidated. Resetting to safe defaults and stopping power events.")
             Task { @MainActor in
                 ChargingPowerState.restoreDefaults()
                 ChargingPowerEvents.stop()
@@ -110,6 +132,7 @@ let termSource = DispatchSource.makeSignalSource(
 termSource.setEventHandler {
     ChargingPowerState.restoreDefaults()
     ChargingPowerEvents.stop()
+    ChargingHelperLogger.flush()
     exit(0)
 }
 

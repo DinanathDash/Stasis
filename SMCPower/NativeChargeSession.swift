@@ -115,10 +115,12 @@ public final class NativeChargeSession {
 /// via ObjC runtime selectors. Same service client used by System Settings → Battery.
 /// Fails closed: any missing selector or unavailable hardware → throws .unavailable.
 public final class PowerUIChargeBackend: NativeChargeBackend {
+    private static let logger = Logger(subsystem: "com.dinanathdash.stasis", category: "PowerUIChargeBackend")
+
     private let client: NSObject
     public let limits: [Int]
     private typealias ErrorPointer = AutoreleasingUnsafeMutablePointer<NSError?>?
-    private let logger = Logger(subsystem: "com.dinanathdash.stasis", category: "PowerUIChargeBackend")
+    private let logger = PowerUIChargeBackend.logger
 
     public init() throws {
         guard dlopen("/System/Library/PrivateFrameworks/PowerUI.framework/PowerUI", RTLD_NOW) != nil,
@@ -126,16 +128,20 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
         else { throw NativeChargeError.unavailable }
 
         let allocSel = NSSelectorFromString("alloc")
-        typealias Alloc = @convention(c) (AnyObject, Selector) -> AnyObject
-        guard let allocMethod = class_getClassMethod(cls, allocSel) else { throw NativeChargeError.unavailable }
-        let allocated = unsafeBitCast(method_getImplementation(allocMethod), to: Alloc.self)(cls, allocSel)
+        typealias Alloc = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
+        guard let allocMethod = class_getClassMethod(cls, allocSel),
+              let allocated = unsafeBitCast(method_getImplementation(allocMethod), to: Alloc.self)(cls, allocSel)
+        else { throw NativeChargeError.unavailable }
 
         let initSel = NSSelectorFromString("initWithClientName:")
-        typealias Init = @convention(c) (AnyObject, Selector, NSString) -> AnyObject
-        guard let initMethod = class_getInstanceMethod(cls, initSel) else { throw NativeChargeError.unavailable }
+        typealias Init = @convention(c) (Unmanaged<AnyObject>, Selector, NSString) -> Unmanaged<AnyObject>?
+        guard let initMethod = class_getInstanceMethod(cls, initSel) else {
+            allocated.release()
+            throw NativeChargeError.unavailable
+        }
         guard let initialized = unsafeBitCast(method_getImplementation(initMethod), to: Init.self)(
             allocated, initSel, "Stasis"
-        ) as? NSObject else { throw NativeChargeError.unavailable }
+        )?.takeRetainedValue() as? NSObject else { throw NativeChargeError.unavailable }
         client = initialized
 
         for name in ["isMCLSupported", "isMCLCurrentlyEnabled:", "getMCLLimitWithError:",
@@ -161,11 +167,9 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
             if client.responds(to: enableSel) {
                 let success = unsafeBitCast(client.method(for: enableSel), to: Enable.self)(client, enableSel, &error)
                 if !success || error != nil {
-                    Logger(subsystem: "com.dinanathdash.stasis", category: "PowerUIChargeBackend")
-                        .error("Failed to enable MCL. OS native limit might not be respected.")
+                    Self.logger.error("Failed to enable MCL. OS native limit might not be respected.")
                 } else {
-                    Logger(subsystem: "com.dinanathdash.stasis", category: "PowerUIChargeBackend")
-                        .info("MCL was disabled in system settings; successfully enabled it.")
+                    Self.logger.info("MCL was disabled in system settings; successfully enabled it.")
                 }
             }
         }
@@ -179,8 +183,7 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
 
         limits = values.map(\.intValue).filter { (80...100).contains($0) }.sorted()
         guard limits.contains(80), limits.contains(100) else { throw NativeChargeError.unavailable }
-        Logger(subsystem: "com.dinanathdash.stasis", category: "PowerUIChargeBackend")
-            .info("PowerUI backend ready. Limits: \(self.limits)")
+        Self.logger.info("PowerUI backend ready. Limits: \(self.limits)")
     }
 
     public func readLimit() throws -> Int {

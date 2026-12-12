@@ -354,7 +354,7 @@ enum ChargingPowerState {
 @MainActor
 enum GlobalSleep {
     private static let previousSleepDisabledKey = "PreviousSleepDisabled"
-    private static var disabledCounter: UInt8 = 0
+    private static var disabledCounter: Int = 0
     private static var previousDisabled = false
     private static var sleepAssertion: IOPMAssertionID = 0
 
@@ -382,7 +382,6 @@ enum GlobalSleep {
     }
 
     static func disable() {
-        assert(disabledCounter >= 0)
         disabledCounter += 1
         guard disabledCounter == 1 else { return }
 
@@ -406,7 +405,7 @@ enum GlobalSleep {
 
     private static func getSleepDisabledIOPMValue() -> Bool {
         guard let settingsRef = IOPMCopySystemPowerSettings() else { return false }
-        guard let settings = settingsRef.takeUnretainedValue() as? [String: AnyObject] else { return false }
+        guard let settings = settingsRef.takeRetainedValue() as? [String: AnyObject] else { return false }
         guard let sleepDisable = settings[kIOPMSleepDisabledKey] as? Bool else { return false }
         return sleepDisable
     }

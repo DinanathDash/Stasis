@@ -4,6 +4,7 @@ import SwiftUI
 final class DynamicallyResizingHostingView<V: View>: NSHostingView<V> {
     weak var menuItem: NSMenuItem?
     private let menuWidth: CGFloat = 300
+    private var needsMenuUpdate = false
 
     @inline(never)
     deinit {}
@@ -20,11 +21,16 @@ final class DynamicallyResizingHostingView<V: View>: NSHostingView<V> {
 
     override func layout() {
         super.layout()
-        if let menuItem = menuItem, let menu = menuItem.menu {
-            let currentHeight = fittingSize.height
-            if abs(frame.height - currentHeight) > 0.5 {
-                frame.size.height = currentHeight
-                menu.update()
+        guard let menuItem, let menu = menuItem.menu else { return }
+        let currentHeight = fittingSize.height
+        if abs(frame.height - currentHeight) > 0.5 {
+            frame.size.height = currentHeight
+            if !needsMenuUpdate {
+                needsMenuUpdate = true
+                DispatchQueue.main.async { [weak self, weak menu] in
+                    self?.needsMenuUpdate = false
+                    menu?.update()
+                }
             }
         }
     }

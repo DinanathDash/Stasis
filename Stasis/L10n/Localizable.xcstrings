@@ -8409,6 +8409,112 @@
         }
       }
     },
+    "Charge Limit Disabled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ladelimit deaktiviert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite de carga desactivado"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite de carga desactivado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de charge désactivée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite di carica disabilitato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充電制限を無効化"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충전 제한 비활성화됨"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadlimiet uitgeschakeld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de carga desativado"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de carregamento desativado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ограничение заряда отключено"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit nabíjania vypnutý"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omejitev polnjenja onemogočena"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şarj sınırı devre dışı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tắt giới hạn sạc"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已禁用充电上限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停用充電上限"
+          }
+        }
+      }
+    },
     "Charge Limit Override": {
       "localizations": {
         "de": {
@@ -12680,6 +12786,112 @@
         }
       }
     },
+    "Disable Charge Limit": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ladelimit deaktivieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar el límite de carga"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar el límite de carga"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver la limite de charge"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabilita limite di carica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充電制限を無効化"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충전 제한 비활성화"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laadlimiet uitschakelen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar limite de carga"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar limite de carregamento"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить ограничение заряда"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zakázať limit nabíjania"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onemogoči omejitev polnjenja"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şarj sınırını devre dışı bırak"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt giới hạn sạc"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "禁用充电上限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用充電上限"
+          }
+        }
+      }
+    },
     "Disable all notifications": {
       "localizations": {
         "de": {
@@ -12998,27 +13210,6 @@
             "value": "在 ${applicationName} 中停用航行模式"
           }
         }
-      }
-    },
-    "Disable Charge Limit": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Ladelimit deaktivieren" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Desactivar el límite de carga" } },
-        "es-US": { "stringUnit": { "state": "translated", "value": "Desactivar el límite de carga" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Désactiver la limite de charge" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Disabilita limite di carica" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "充電制限を無効化" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "충전 제한 비활성화" } },
-        "nl": { "stringUnit": { "state": "translated", "value": "Laadlimiet uitschakelen" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Desativar limite de carga" } },
-        "pt-PT": { "stringUnit": { "state": "translated", "value": "Desativar limite de carregamento" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Отключить ограничение заряда" } },
-        "sk": { "stringUnit": { "state": "translated", "value": "Zakázať limit nabíjania" } },
-        "sl": { "stringUnit": { "state": "translated", "value": "Onemogoči omejitev polnjenja" } },
-        "tr": { "stringUnit": { "state": "translated", "value": "Şarj sınırını devre dışı bırak" } },
-        "vi": { "stringUnit": { "state": "translated", "value": "Tắt giới hạn sạc" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "禁用充电上限" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "停用充電上限" } }
       }
     },
     "Disable sleep until charge limit": {
@@ -17191,6 +17382,113 @@
         }
       }
     },
+    "Estimating…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird geschätzt…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimando…"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimation…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stima in corso…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推定中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추정 중…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatten…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimando…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A estimar…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка…"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odhadujem…"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocenjevanje…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tahmin ediliyor…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ước tính…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在估算…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在估算…"
+          }
+        }
+      }
+    },
     "Every 14 days": {
       "localizations": {
         "de": {
@@ -18283,6 +18581,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "導出…"
+          }
+        }
+      }
+    },
+    "Failed to enable charging helper": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ladehilfe konnte nicht aktiviert werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo activar el asistente de carga"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo activar el asistente de carga"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l’activation de l’assistant de chargement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile abilitare l’assistente per la ricarica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充電ヘルパーの有効化に失敗しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충전 도우미 활성화 실패"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kan oplaadhulp niet inschakelen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha ao ativar auxiliar de carregamento"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha ao ativar o auxiliar de carregamento"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось включить помощник по зарядке."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepodarilo sa povoliť pomocníka pri nabíjaní"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omogočanje pomočnika za polnjenje ni uspelo"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şarj yardımcısı etkinleştirilemedi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể bật trình trợ giúp sạc"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用充电辅助程序失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用充電助手失敗"
           }
         }
       }
@@ -24364,48 +24769,6 @@
         }
       }
     },
-    "Managed Charging Enabled": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Verwaltetes Laden aktiviert" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Carga gestionada activada" } },
-        "es-US": { "stringUnit": { "state": "translated", "value": "Carga gestionada activada" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Recharge gérée activée" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Ricarica gestita attivata" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "充電管理を有効化" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "충전 관리 활성화됨" } },
-        "nl": { "stringUnit": { "state": "translated", "value": "Beheerd opladen ingeschakeld" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Carregamento gerenciado ativado" } },
-        "pt-PT": { "stringUnit": { "state": "translated", "value": "Carregamento gerido ativado" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Управляемая зарядка включена" } },
-        "sk": { "stringUnit": { "state": "translated", "value": "Spravované nabíjanie zapnuté" } },
-        "sl": { "stringUnit": { "state": "translated", "value": "Upravljano polnjenje omogočeno" } },
-        "tr": { "stringUnit": { "state": "translated", "value": "Yönetilen şarj etkin" } },
-        "vi": { "stringUnit": { "state": "translated", "value": "Đã bật sạc được quản lý" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已启用充电管理" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已啟用充電管理" } }
-      }
-    },
-    "Charge Limit Disabled": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Ladelimit deaktiviert" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Límite de carga desactivado" } },
-        "es-US": { "stringUnit": { "state": "translated", "value": "Límite de carga desactivado" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Limite de charge désactivée" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Limite di carica disabilitato" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "充電制限を無効化" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "충전 제한 비활성화됨" } },
-        "nl": { "stringUnit": { "state": "translated", "value": "Laadlimiet uitgeschakeld" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Limite de carga desativado" } },
-        "pt-PT": { "stringUnit": { "state": "translated", "value": "Limite de carregamento desativado" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Ограничение заряда отключено" } },
-        "sk": { "stringUnit": { "state": "translated", "value": "Limit nabíjania vypnutý" } },
-        "sl": { "stringUnit": { "state": "translated", "value": "Omejitev polnjenja onemogočena" } },
-        "tr": { "stringUnit": { "state": "translated", "value": "Şarj sınırı devre dışı" } },
-        "vi": { "stringUnit": { "state": "translated", "value": "Đã tắt giới hạn sạc" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已禁用充电上限" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已停用充電上限" } }
-      }
-    },
     "Manage charging": {
       "localizations": {
         "de": {
@@ -24615,6 +24978,112 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理特權輔助程式服務..."
+          }
+        }
+      }
+    },
+    "Managed Charging Enabled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwaltetes Laden aktiviert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carga gestionada activada"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carga gestionada activada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recharge gérée activée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricarica gestita attivata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充電管理を有効化"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충전 관리 활성화됨"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beheerd opladen ingeschakeld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregamento gerenciado ativado"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregamento gerido ativado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управляемая зарядка включена"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spravované nabíjanie zapnuté"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upravljano polnjenje omogočeno"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yönetilen şarj etkin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật sạc được quản lý"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用充电管理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟用充電管理"
           }
         }
       }
@@ -25904,6 +26373,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "未安裝"
+          }
+        }
+      }
+    },
+    "Not approaching target": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel wird nicht erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se acerca al objetivo"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se acerca al objetivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’approche pas de la cible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non si avvicina all’obiettivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標に近づいていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "목표에 도달하지 않는 중"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nadert doel niet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não está se aproximando do limite"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não se está a aproximar do objetivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не приближается к цели"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepribližuje sa k cieľu"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne približuje se cilju"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedefe yaklaşılmıyor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tiến gần đến mục tiêu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未接近目标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未接近目標"
           }
         }
       }
@@ -33697,6 +34273,113 @@
         }
       }
     },
+    "Sailing mode requires a charge limit above 80% on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Segelmodus erfordert auf diesem Gerät ein Ladelimit über 80 %."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo navegación requiere un límite de carga superior al 80 % en este dispositivo."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo navegación requiere un límite de carga superior al 80 % en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode navigation nécessite une limite de charge supérieure à 80 % sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità Navigazione richiede un limite di carica superiore all’80% su questo dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスでセーリングモードを使用するには、充電上限を80%より高く設定する必要があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 세일링 모드를 사용하려면 충전 한도를 80%보다 높게 설정해야 합니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De zeilmodus vereist op dit apparaat een laadlimiet boven 80%."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo navegação requer um limite de carga acima de 80% neste dispositivo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo navegação requer um limite de carga acima de 80% neste dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для режима плавания на этом устройстве требуется лимит заряда выше 80%."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim plachtenia na tomto zariadení vyžaduje limit nabitia vyšší ako 80 %."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način jadranja na tej napravi zahteva omejitev polnjenja nad 80 %."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yelken modu bu aygıtta %80’in üzerinde bir şarj sınırı gerektirir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ Trôi dạt yêu cầu giới hạn sạc trên 80% trên thiết bị này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备上的巡航模式需要将充电上限设为高于 80%。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置上的航行模式需要將充電上限設為高於 80%。"
+          }
+        }
+      }
+    },
     "Save and Restart": {
       "localizations": {
         "de": {
@@ -36482,44 +37165,108 @@
     },
     "Show battery icon": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Batteriesymbol anzeigen" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Mostrar icono de batería" } },
-        "es-US": { "stringUnit": { "state": "translated", "value": "Mostrar icono de batería" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Afficher l’icône de batterie" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Mostra icona batteria" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "バッテリーアイコンを表示" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "배터리 아이콘 표시" } },
-        "nl": { "stringUnit": { "state": "translated", "value": "Batterijpictogram tonen" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mostrar ícone da bateria" } },
-        "pt-PT": { "stringUnit": { "state": "translated", "value": "Mostrar ícone da bateria" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Показывать значок батареи" } },
-        "sk": { "stringUnit": { "state": "translated", "value": "Zobraziť ikonu batérie" } },
-        "sl": { "stringUnit": { "state": "translated", "value": "Prikaži ikono baterije" } },
-        "tr": { "stringUnit": { "state": "translated", "value": "Pil simgesini göster" } },
-        "vi": { "stringUnit": { "state": "translated", "value": "Hiển thị biểu tượng pin" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示电池图标" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示電池圖示" } }
-      }
-    },
-    "Show the battery icon and configure the information displayed in the menu bar.": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Batteriesymbol anzeigen und die in der Menüleiste dargestellten Informationen konfigurieren." } },
-        "es": { "stringUnit": { "state": "translated", "value": "Muestra el icono de batería y configura la información que aparece en la barra de menú." } },
-        "es-US": { "stringUnit": { "state": "translated", "value": "Muestra el icono de batería y configura la información que aparece en la barra de menú." } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Afficher l’icône de batterie et configurer les informations affichées dans la barre des menus." } },
-        "it": { "stringUnit": { "state": "translated", "value": "Mostra l’icona della batteria e configura le informazioni visualizzate nella barra dei menu." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "バッテリーアイコンを表示し、メニューバーに表示する情報を設定します。" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "배터리 아이콘을 표시하고 메뉴 막대에 표시할 정보를 설정합니다." } },
-        "nl": { "stringUnit": { "state": "translated", "value": "Toon het batterijpictogram en configureer de informatie die in de menubalk wordt weergegeven." } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mostre o ícone da bateria e configure as informações exibidas na barra de menus." } },
-        "pt-PT": { "stringUnit": { "state": "translated", "value": "Mostre o ícone da bateria e configure as informações apresentadas na barra de menus." } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Показывайте значок батареи и настраивайте информацию в строке меню." } },
-        "sk": { "stringUnit": { "state": "translated", "value": "Zobrazte ikonu batérie a nastavte informácie zobrazené na paneli s ponukami." } },
-        "sl": { "stringUnit": { "state": "translated", "value": "Prikažite ikono baterije in nastavite podatke, prikazane v menijski vrstici." } },
-        "tr": { "stringUnit": { "state": "translated", "value": "Pil simgesini gösterin ve menü çubuğunda görüntülenen bilgileri yapılandırın." } },
-        "vi": { "stringUnit": { "state": "translated", "value": "Hiển thị biểu tượng pin và định cấu hình thông tin được hiển thị trên thanh menu." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示电池图标并配置菜单栏中显示的信息。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示電池圖示並設定選單列中顯示的資訊。" } }
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batteriesymbol anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar icono de batería"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar icono de batería"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’icône de batterie"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra icona batteria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バッテリーアイコンを表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배터리 아이콘 표시"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijpictogram tonen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar ícone da bateria"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar ícone da bateria"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать значок батареи"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zobraziť ikonu batérie"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikaži ikono baterije"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pil simgesini göster"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị biểu tượng pin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示电池图标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示電池圖示"
+          }
+        }
       }
     },
     "Show battery state": {
@@ -37048,6 +37795,112 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar energia de saída"
+          }
+        }
+      }
+    },
+    "Show the battery icon and configure the information displayed in the menu bar.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batteriesymbol anzeigen und die in der Menüleiste dargestellten Informationen konfigurieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra el icono de batería y configura la información que aparece en la barra de menú."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra el icono de batería y configura la información que aparece en la barra de menú."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’icône de batterie et configurer les informations affichées dans la barre des menus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra l’icona della batteria e configura le informazioni visualizzate nella barra dei menu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バッテリーアイコンを表示し、メニューバーに表示する情報を設定します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배터리 아이콘을 표시하고 메뉴 막대에 표시할 정보를 설정합니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toon het batterijpictogram en configureer de informatie die in de menubalk wordt weergegeven."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostre o ícone da bateria e configure as informações exibidas na barra de menus."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostre o ícone da bateria e configure as informações apresentadas na barra de menus."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывайте значок батареи и настраивайте информацию в строке меню."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zobrazte ikonu batérie a nastavte informácie zobrazené na paneli s ponukami."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikažite ikono baterije in nastavite podatke, prikazane v menijski vrstici."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pil simgesini gösterin ve menü çubuğunda görüntülenen bilgileri yapılandırın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị biểu tượng pin và định cấu hình thông tin được hiển thị trên thanh menu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示电池图标并配置菜单栏中显示的信息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示電池圖示並設定選單列中顯示的資訊。"
           }
         }
       }
@@ -40050,6 +40903,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configurações do Stasis"
+          }
+        }
+      }
+    },
+    "Stasis Sleep Prevention": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Ruhezustand verhindern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prevención de reposo"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prevención de reposo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prévention de veille"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prevenzione stop"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis スリープ防止"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis 잠자기 방지"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Sluimerstand voorkomen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prevenção de suspensão"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Prevenção de suspensão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Запрет сна"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Zabránenie spánku"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Preprečevanje spanja"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Uyku Modunu Engelleme"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis Ngăn chế độ ngủ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis 防止睡眠"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stasis 防止睡眠"
           }
         }
       }

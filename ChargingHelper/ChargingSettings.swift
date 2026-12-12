@@ -24,7 +24,7 @@ enum ChargingSettings {
     static var chargeLimit: UInt8 {
         get {
             let val = defaults.integer(forKey: "chargeLimit")
-            return val > 0 ? UInt8(val) : 80
+            return val > 0 ? UInt8(clamping: max(50, min(100, val))) : 80
         }
         set { defaults.set(newValue, forKey: "chargeLimit") }
     }
@@ -37,7 +37,7 @@ enum ChargingSettings {
     static var sailingModeLimit: UInt8 {
         get {
             let val = defaults.integer(forKey: "sailingModeLimit")
-            return val > 0 ? UInt8(val) : 5
+            return val > 0 ? UInt8(clamping: max(1, min(100, val))) : 5
         }
         set { defaults.set(newValue, forKey: "sailingModeLimit") }
     }
@@ -68,7 +68,7 @@ enum ChargingSettings {
     static var chargingMagSafeLEDState: UInt8 {
         get {
             let val = defaults.integer(forKey: "chargingMagSafeLEDState")
-            return val > 0 ? UInt8(val) : 4 // 4 is Orange
+            return val > 0 ? UInt8(clamping: val) : 4 // 4 is Orange
         }
         set { defaults.set(newValue, forKey: "chargingMagSafeLEDState") }
     }
@@ -76,7 +76,7 @@ enum ChargingSettings {
     static var pausedMagSafeLEDState: UInt8 {
         get {
             let val = defaults.integer(forKey: "pausedMagSafeLEDState")
-            return val > 0 ? UInt8(val) : 3 // 3 is Green
+            return val > 0 ? UInt8(clamping: val) : 3 // 3 is Green
         }
         set { defaults.set(newValue, forKey: "pausedMagSafeLEDState") }
     }
@@ -84,7 +84,7 @@ enum ChargingSettings {
     static var dischargingMagSafeLEDState: UInt8 {
         get {
             let val = defaults.integer(forKey: "dischargingMagSafeLEDState")
-            return val > 0 ? UInt8(val) : 3 // 3 is Green
+            return val > 0 ? UInt8(clamping: val) : 3 // 3 is Green
         }
         set { defaults.set(newValue, forKey: "dischargingMagSafeLEDState") }
     }
@@ -92,7 +92,7 @@ enum ChargingSettings {
     static var heatProtectionMagSafeLEDState: UInt8 {
         get {
             let val = defaults.integer(forKey: "heatProtectionMagSafeLEDState")
-            return val > 0 ? UInt8(val) : 6 // 6 is blinkOrangeSlow
+            return val > 0 ? UInt8(clamping: val) : 6 // 6 is blinkOrangeSlow
         }
         set { defaults.set(newValue, forKey: "heatProtectionMagSafeLEDState") }
     }

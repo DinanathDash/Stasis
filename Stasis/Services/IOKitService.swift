@@ -8,13 +8,14 @@ import smc_power
 
 @MainActor
 class IOKitService {
-    private var notificationPort: IONotificationPortRef?
-    private var interestNotification: io_object_t = 0
-    private var batteryService: io_service_t = 0
+    private nonisolated(unsafe) var notificationPort: IONotificationPortRef?
+    private nonisolated(unsafe) var interestNotification: io_object_t = 0
+    private nonisolated(unsafe) var batteryService: io_service_t = 0
 
     private var continuation:
         AsyncStream<(BatteryMetrics, AdapterMetrics)>.Continuation?
-    private var refreshTask: Task<Void, Never>?
+    private nonisolated(unsafe) var refreshTask: Task<Void, Never>?
+    private nonisolated(unsafe) var calibratedHealthTask: Task<Void, Never>?
 
     private let logger = StasisLog(category: "IOKitService")
     private var lastLoggedMetrics: (percent: Int, isCharging: Bool, timeRemaining: Int, connected: Bool, adapterWatts: Int, temp: Double)?
@@ -41,13 +42,14 @@ class IOKitService {
 
     private var calibratedHealthCache: Int?
     private var lastCalibratedFetch: Date = .distantPast
+    private var lastCalibratedAttempt: Date = .distantPast
 
     func metricsStream() -> AsyncStream<(BatteryMetrics, AdapterMetrics)> {
         AsyncStream { continuation in
             self.continuation = continuation
 
             continuation.onTermination = { [weak self] _ in
-                MainActor.assumeIsolated {
+                Task { @MainActor [weak self] in
                     self?.stop()
                 }
             }
@@ -58,6 +60,7 @@ class IOKitService {
 
     private func startNotifications() {
         logger.info("Starting IOKit monitoring")
+        teardownIOKitObjects()
 
         batteryService = IOServiceGetMatchingService(
             kIOMainPortDefault,
@@ -72,6 +75,8 @@ class IOKitService {
         notificationPort = IONotificationPortCreate(kIOMainPortDefault)
         guard let notificationPort else {
             logger.error("Failed to create IONotificationPort")
+            IOObjectRelease(batteryService)
+            batteryService = 0
             return
         }
 
@@ -114,9 +119,7 @@ class IOKitService {
         startRefreshLoop()
     }
 
-    private func stop() {
-        refreshTask?.cancel()
-        refreshTask = nil
+    private nonisolated func teardownIOKitObjects() {
         if interestNotification != 0 {
             IOObjectRelease(interestNotification)
             interestNotification = 0
@@ -132,7 +135,21 @@ class IOKitService {
             IOObjectRelease(batteryService)
             batteryService = 0
         }
+    }
+
+    func stop() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        calibratedHealthTask?.cancel()
+        calibratedHealthTask = nil
+        teardownIOKitObjects()
         continuation = nil
+    }
+
+    deinit {
+        refreshTask?.cancel()
+        calibratedHealthTask?.cancel()
+        teardownIOKitObjects()
     }
 
     private func emitMetrics() {
@@ -274,57 +291,68 @@ class IOKitService {
     }
 
     private func fetchCalibratedHealthIfNeeded() {
-        // Run only once per hour or on first start
-        let oneHourAgo = Date().addingTimeInterval(-3600)
-        guard calibratedHealthCache == nil || lastCalibratedFetch < oneHourAgo
+        guard calibratedHealthTask == nil else { return }
+
+        let now = Date()
+        let retryInterval: TimeInterval = calibratedHealthCache == nil ? 60 : 3600
+        guard now.timeIntervalSince(lastCalibratedAttempt) >= retryInterval,
+              calibratedHealthCache == nil || now.timeIntervalSince(lastCalibratedFetch) >= 3600
         else { return }
 
-        Task.detached { [weak self] in
-            guard let self = self else { return }
+        lastCalibratedAttempt = now
 
-            // Run `system_profiler SPPowerDataType`
-            let proc = Process()
-            proc.executableURL = URL(
-                fileURLWithPath: "/usr/sbin/system_profiler"
-            )
-            proc.arguments = ["SPPowerDataType"]
-            let outPipe = Pipe()
-            proc.standardOutput = outPipe
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+        proc.arguments = ["SPPowerDataType"]
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = FileHandle.nullDevice
 
-            do {
-                try proc.run()
-            } catch {
-                // If the command cannot run, just keep the old cache.
-                return
-            }
+        calibratedHealthTask = Task { [weak self] in
+            defer { self?.calibratedHealthTask = nil }
+            let percent: Int? = await withTaskCancellationHandler {
+                await Task.detached(priority: .utility) {
+                    do {
+                        try proc.run()
+                    } catch {
+                        return nil
+                    }
 
-            // Read output (small; OK to read to end)
-            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+                    let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
 
-            guard let output = String(data: data, encoding: .utf8) else {
-                return
-            }
+                    guard !Task.isCancelled,
+                          let output = String(data: data, encoding: .utf8)
+                    else {
+                        return nil
+                    }
 
-            // Look for:  Maximum Capacity: 92%
-            let regex = try? NSRegularExpression(
-                pattern: #"Maximum Capacity:\s+(\d+)%"#,
-                options: .caseInsensitive
-            )
-            if let match = regex?.firstMatch(
-                in: output,
-                options: [],
-                range: NSRange(output.startIndex..., in: output)
-            ),
-                let range = Range(match.range(at: 1), in: output),
-                let percent = Int(output[range])
-            {
-                // Update cache on the main actor (UI‑safe)
-                Task { @MainActor in
-                    self.calibratedHealthCache = percent
-                    self.lastCalibratedFetch = Date()
+                    // Look for: Maximum Capacity: 92%
+                    let regex = try? NSRegularExpression(
+                        pattern: #"Maximum Capacity:\s+(\d+)%"#,
+                        options: .caseInsensitive
+                    )
+                    guard let match = regex?.firstMatch(
+                        in: output,
+                        options: [],
+                        range: NSRange(output.startIndex..., in: output)
+                    ),
+                        let range = Range(match.range(at: 1), in: output),
+                        let parsed = Int(output[range])
+                    else {
+                        return nil
+                    }
+                    return parsed
+                }.value
+            } onCancel: {
+                if proc.isRunning {
+                    proc.terminate()
                 }
             }
+
+            guard let self, !Task.isCancelled, let percent else { return }
+            self.calibratedHealthCache = percent
+            self.lastCalibratedFetch = Date()
         }
     }
 
@@ -521,11 +549,13 @@ class IOKitService {
         guard refreshTask == nil else { return }
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled else { break }
-                await MainActor.run {
-                    self?.emitMetrics()
+                do {
+                    try await Task.sleep(for: .milliseconds(500))
+                } catch {
+                    break
                 }
+                guard !Task.isCancelled else { break }
+                self?.emitMetrics()
             }
         }
     }
@@ -534,6 +564,11 @@ class IOKitService {
         var iterator: io_iterator_t = 0
         let matchingDict = IOServiceMatching("IOUSBHostDevice")
         let result = IOServiceGetMatchingServices(kIOMainPortDefault, matchingDict, &iterator)
+        defer {
+            if iterator != 0 {
+                IOObjectRelease(iterator)
+            }
+        }
 
         var portGroups: [UInt32: [AccessoryType]] = [:]
 

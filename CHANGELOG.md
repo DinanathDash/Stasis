@@ -6,7 +6,13 @@ All notable changes to Stasis are documented here.
 
 ## Unreleased
 
-- No unreleased changes yet.
+### Features & Core Capabilities
+- **Menu Bar Charging Controls:** Added a **Manage charging** toggle directly to the menu bar dropdown with Notch HUD feedback, and added a **Show battery icon** option in General settings to display percentage-only or the battery graphic while keeping the menu bar item visible (#51).
+
+### Bug Fixes & Refinements
+- **Sailing Mode Latch:** Fixed an issue where Sailing Mode paused charging as soon as the battery entered `[threshold, limit)` instead of charging up to the configured limit first, restoring charge-to-limit-then-float behavior across both legacy SMC inhibit and PowerUI paths (#55).
+- **Concurrency & Stability:** Hardened task cancellation, XPC continuation and active-connection lifecycle handling, IOKit and Mach notification cleanup, PowerUI retain-count safety, and integer clamping across the app and charging helper.
+- **Localization:** Added missing translations and sorted string catalog keys alphabetically in `Localizable.xcstrings`.
 
 ---
 

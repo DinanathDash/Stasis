@@ -16,8 +16,9 @@ enum ChargingPowerEvents {
     }
 
     static var chargingMode = ChargingMode.standard
-    private static var powerToken: Int32 = 0
-    private static var percentToken: Int32 = 0
+    private static var sailingLatch = SailingLatch()
+    private static var powerToken: Int32 = NOTIFY_TOKEN_INVALID
+    private static var percentToken: Int32 = NOTIFY_TOKEN_INVALID
     private static var isRunning = false
 
     /// Width of the bounce band above `limit` before the macOS 15.8 discharge-only fallback
@@ -33,20 +34,28 @@ enum ChargingPowerEvents {
         guard !isRunning else { return }
         isRunning = true
 
-        notify_register_dispatch(
+        let powerStatus = notify_register_dispatch(
             kIOPSNotifyPowerSource,
             &powerToken,
             DispatchQueue.main
         ) { _ in
             self.handlePowerEvent()
         }
+        if powerStatus != NOTIFY_STATUS_OK {
+            powerToken = NOTIFY_TOKEN_INVALID
+            logger.error("Failed to register power source notification: \(powerStatus)")
+        }
 
-        notify_register_dispatch(
+        let percentStatus = notify_register_dispatch(
             "com.apple.system.powersources.percent",
             &percentToken,
             DispatchQueue.main
         ) { _ in
             self.handlePercentEvent()
+        }
+        if percentStatus != NOTIFY_STATUS_OK {
+            percentToken = NOTIFY_TOKEN_INVALID
+            logger.error("Failed to register battery percent notification: \(percentStatus)")
         }
 
         let callback: IOServiceInterestCallback = { _, _, messageType, messageArgument in
@@ -67,6 +76,9 @@ enum ChargingPowerEvents {
         let success = PowerEvents.register(callback: callback)
         guard success else {
             logger.error("Error registering system power event")
+            stop()
+            ChargingPowerState.restoreDefaults()
+            ChargingHelperLogger.flush()
             exit(-1)
         }
 
@@ -81,8 +93,14 @@ enum ChargingPowerEvents {
     static func stop() {
         guard isRunning else { return }
         isRunning = false
-        notify_cancel(powerToken)
-        notify_cancel(percentToken)
+        if notify_is_valid_token(powerToken) {
+            notify_cancel(powerToken)
+        }
+        powerToken = NOTIFY_TOKEN_INVALID
+        if notify_is_valid_token(percentToken) {
+            notify_cancel(percentToken)
+        }
+        percentToken = NOTIFY_TOKEN_INVALID
         PowerEvents.deregister()
     }
 
@@ -155,12 +173,14 @@ enum ChargingPowerEvents {
 
         // Force Discharge
         if chargingMode == .forceDischarge {
+            sailingLatch.reset()
             _ = ChargingPowerState.disableCharging(force: force)
             return ChargingPowerState.disablePowerAdapter(force: force)
         }
 
         // Charging Management Off
         if !ChargingSettings.manageCharging {
+            sailingLatch.reset()
             if ChargingPowerState.nativeMode {
                 ChargingPowerState.applyNativeLimit(100)
             }
@@ -174,6 +194,7 @@ enum ChargingPowerEvents {
 
         if !isUnlimited {
             chargingMode = .standard
+            sailingLatch.reset()
             return ChargingPowerState.disableCharging(force: force)
         }
 
@@ -188,9 +209,15 @@ enum ChargingPowerEvents {
 
         // Legacy macOS 26 (inhibit-based — strictly restored)
         let sailingActive = ChargingSettings.sailingMode && chargingMode == .standard
-        let sailingThreshold: UInt8 = sailingActive
+        let sailingThreshold: UInt8? = sailingActive
             ? (limit >= ChargingSettings.sailingModeLimit ? limit - ChargingSettings.sailingModeLimit : 0)
-            : 0
+            : nil
+        let shouldPauseForSailing = sailingLatch.shouldPause(
+            percent: percent,
+            limit: limit,
+            threshold: sailingThreshold,
+            active: sailingActive
+        )
 
         if percent >= limit {
             if chargingMode == .toFull, percent < 100 {
@@ -198,7 +225,7 @@ enum ChargingPowerEvents {
                 return ChargingPowerState.enableCharging(force: force)
             } else {
                 if ChargingSettings.automaticDischarge, percent > limit {
-                    if ChargingPowerState.isPowerAdapterDisabled() || percent > limit + microChargeDeadbandPercent {
+                    if ChargingPowerState.isPowerAdapterDisabled() || Int(percent) > Int(limit) + Int(microChargeDeadbandPercent) {
                         _ = ChargingPowerState.disablePowerAdapter(force: force)
                     } else {
                         _ = ChargingPowerState.enablePowerAdapter(force: force)
@@ -210,7 +237,7 @@ enum ChargingPowerEvents {
             }
         } else {
             _ = ChargingPowerState.enablePowerAdapter(force: force)
-            if sailingActive, percent >= sailingThreshold {
+            if shouldPauseForSailing {
                 if ChargingPowerState.isChargingDisabled() {
                     ChargingPowerState.syncMagSafeState(percent: percent)
                     return (true, nil)
@@ -239,7 +266,15 @@ enum ChargingPowerEvents {
         }
 
         let sailingActive = ChargingSettings.sailingMode && chargingMode == .standard
-        let sailingThreshold = powerUISailingThreshold(limit: limit, session: session)
+        let sailingThreshold = sailingActive
+            ? powerUISailingThreshold(limit: limit, session: session).map(UInt8.init)
+            : nil
+        let shouldPauseForSailing = sailingLatch.shouldPause(
+            percent: percent,
+            limit: limit,
+            threshold: sailingThreshold,
+            active: sailingActive
+        )
 
         if percent >= limit {
             if chargingMode == .toFull, percent < 100 {
@@ -252,7 +287,7 @@ enum ChargingPowerEvents {
                 // Otherwise, just raise the ceiling to avoid discharge, without ever setting it
                 // BELOW the current percentage (which would make the firmware actively discharge).
                 if ChargingSettings.automaticDischarge, percent > limit {
-                    if ChargingPowerState.isPowerAdapterDisabled() || percent > limit + microChargeDeadbandPercent {
+                    if ChargingPowerState.isPowerAdapterDisabled() || Int(percent) > Int(limit) + Int(microChargeDeadbandPercent) {
                         _ = ChargingPowerState.disablePowerAdapter(force: force)
                     } else {
                         // Inside deadband (e.g. 86). Quietly set native limit to the target limit
@@ -266,7 +301,7 @@ enum ChargingPowerEvents {
                 }
                 return ChargingPowerState.disableCharging(force: force)
             }
-        } else if let threshold = sailingThreshold, Int(percent) >= threshold {
+        } else if shouldPauseForSailing {
             // Sailing zone
             // Raise the ceiling to (at least) current percent to pause charging without draining
             ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
@@ -277,7 +312,7 @@ enum ChargingPowerEvents {
             }
             return ChargingPowerState.disableCharging(force: force)
         } else {
-            // Below threshold (or sailing off): charge to limit
+            // Below threshold, sailing off, or climbing to limit before latching: charge to limit
             ChargingPowerState.applyNativeLimit(Int(limit))
             _ = ChargingPowerState.enablePowerAdapter(force: force)
             return ChargingPowerState.enableCharging(force: force)
@@ -349,9 +384,9 @@ enum PowerEvents {
     private(set) static var root_port: io_connect_t = IO_OBJECT_NULL
 
     static func register(callback: @escaping IOServiceInterestCallback) -> Bool {
-        assert(root_port == IO_OBJECT_NULL)
-        assert(notifyPortRef == nil)
-        assert(notifierObject == IO_OBJECT_NULL)
+        if root_port != IO_OBJECT_NULL || notifyPortRef != nil || notifierObject != IO_OBJECT_NULL {
+            deregister()
+        }
 
         root_port = IORegisterForSystemPower(
             nil,
@@ -359,15 +394,24 @@ enum PowerEvents {
             callback,
             &notifierObject
         )
-        guard root_port != IO_OBJECT_NULL else {
+        guard root_port != IO_OBJECT_NULL, let notifyPortRef else {
+            if notifierObject != IO_OBJECT_NULL {
+                IODeregisterForSystemPower(&notifierObject)
+                notifierObject = IO_OBJECT_NULL
+            }
+            if let notifyPortRef {
+                IONotificationPortDestroy(notifyPortRef)
+                self.notifyPortRef = nil
+            }
+            if root_port != IO_OBJECT_NULL {
+                IOServiceClose(root_port)
+                root_port = IO_OBJECT_NULL
+            }
             return false
         }
 
-        assert(notifyPortRef != nil)
-        assert(notifierObject != IO_OBJECT_NULL)
-
         IONotificationPortSetDispatchQueue(
-            notifyPortRef!,
+            notifyPortRef,
             DispatchQueue.main
         )
 
@@ -375,16 +419,17 @@ enum PowerEvents {
     }
 
     static func deregister() {
-        assert(root_port != IO_OBJECT_NULL)
-        assert(notifyPortRef != nil)
-        assert(notifierObject != IO_OBJECT_NULL)
-
-        IODeregisterForSystemPower(&notifierObject)
-        IOServiceClose(root_port)
-        IONotificationPortDestroy(notifyPortRef!)
-
-        root_port = IO_OBJECT_NULL
-        notifyPortRef = nil
-        notifierObject = IO_OBJECT_NULL
+        if notifierObject != IO_OBJECT_NULL {
+            IODeregisterForSystemPower(&notifierObject)
+            notifierObject = IO_OBJECT_NULL
+        }
+        if root_port != IO_OBJECT_NULL {
+            IOServiceClose(root_port)
+            root_port = IO_OBJECT_NULL
+        }
+        if let notifyPortRef {
+            IONotificationPortDestroy(notifyPortRef)
+            self.notifyPortRef = nil
+        }
     }
 }

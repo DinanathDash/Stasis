@@ -4,13 +4,40 @@ import Foundation
 import Observation
 import os.log
 
+private nonisolated final class ProcessHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    func attach(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled {
+            return false
+        }
+        self.process = process
+        return true
+    }
+
+    func terminate() {
+        lock.lock()
+        cancelled = true
+        let running = process
+        lock.unlock()
+
+        if let running, running.isRunning {
+            running.terminate()
+        }
+    }
+}
+
 @MainActor
 @Observable
 class SignificantEnergyService {
     private(set) var apps: [SignificantEnergyApp] = []
 
     private let threshold: Double = 1.0
-    private var openMenuTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var openMenuTask: Task<Void, Never>?
     private let logger = StasisLog(category: "SignificantEnergyService")
 
     init() {}
@@ -20,7 +47,12 @@ class SignificantEnergyService {
         openMenuTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { break }
+                do {
+                    try await Task.sleep(for: .seconds(3))
+                } catch {
+                    break
+                }
             }
         }
     }
@@ -32,40 +64,54 @@ class SignificantEnergyService {
 
     func refresh() async {
         guard Defaults[.showSignificantEnergyApps] else {
-            apps = []
+            if !apps.isEmpty {
+                apps = []
+            }
             return
         }
         let pidPowers = await fetchTopPowerMetrics()
+        guard !Task.isCancelled else { return }
         let filteredApps = filterAndBuildApps(from: pidPowers)
-        apps = filteredApps
+        if apps != filteredApps {
+            apps = filteredApps
+        }
     }
 
     private func fetchTopPowerMetrics() async -> [(pid_t, Double)] {
-        await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/top")
-            process.arguments = [
-                "-l", "2", "-s", "0", "-stats", "pid,power", "-o", "power",
-                "-n", "15",
-            ]
+        let handle = ProcessHandle()
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/top")
+                process.arguments = [
+                    "-l", "2", "-s", "0", "-stats", "pid,power", "-o", "power",
+                    "-n", "15",
+                ]
 
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = Pipe()
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = FileHandle.nullDevice
 
-            do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
+                guard handle.attach(process) else { return [] }
 
-                guard let output = String(data: data, encoding: .utf8) else {
+                do {
+                    try process.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+
+                    guard !Task.isCancelled,
+                          let output = String(data: data, encoding: .utf8)
+                    else {
+                        return []
+                    }
+                    return Self.parseTopOutput(output)
+                } catch {
                     return []
                 }
-                return Self.parseTopOutput(output)
-            } catch {
-                return []
-            }
-        }.value
+            }.value
+        } onCancel: {
+            handle.terminate()
+        }
     }
 
     nonisolated static func parseTopOutput(_ output: String) -> [(pid_t, Double)] {
@@ -141,8 +187,6 @@ class SignificantEnergyService {
     }
 
     deinit {
-        MainActor.assumeIsolated {
-            openMenuTask?.cancel()
-        }
+        openMenuTask?.cancel()
     }
 }

@@ -12,7 +12,10 @@ import smc_power
 class ChargeManager {
     private let batteryService: BatteryService
 
-    private var settingsObservation: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var settingsObservation: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var syncTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var actionTask: Task<Void, Never>?
+    private var actionGeneration: UInt64 = 0
 
     private(set) var chargeLimitOverrideActive = false
     private(set) var forceDischargeActive = false
@@ -40,7 +43,7 @@ class ChargeManager {
                 ],
                 initial: true
             ) {
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.syncSettingsToDaemon()
             }
         }
@@ -51,6 +54,9 @@ class ChargeManager {
     }
 
     private func syncSettingsToDaemon() {
+        syncTask?.cancel()
+        syncTask = nil
+
         guard ChargingHelperManager.shared.isInstalled else {
             logger.info("Skipping sync: helper is not installed")
             daemonSyncError = true
@@ -77,24 +83,34 @@ class ChargeManager {
             "heatProtectionMagSafeLEDState": Defaults[.heatProtectionMagSafeLEDState].rawValue as NSNumber,
         ]
 
-        Task {
+        syncTask = Task { [weak self] in
+            defer { self?.syncTask = nil }
             let maxRetries = 20
             for attempt in 1 ... maxRetries {
+                guard let self, !Task.isCancelled else { return }
                 do {
-                    try await batteryService.setSettings(settings: settings)
-                    logger.info("Successfully synced settings to daemon on attempt \(attempt)")
-                    daemonSyncError = false
-                    hasShownDaemonErrorAlert = false
+                    try await self.batteryService.setSettings(settings: settings)
+                    guard !Task.isCancelled else { return }
+                    self.logger.info("Successfully synced settings to daemon on attempt \(attempt)")
+                    self.daemonSyncError = false
+                    self.hasShownDaemonErrorAlert = false
                     // Once settings are synced, trigger a single poll to update UI immediately
-                    batteryService.scheduleSinglePoll(delay: .milliseconds(500))
+                    self.batteryService.scheduleSinglePoll(delay: .milliseconds(500))
                     break
+                } catch is CancellationError {
+                    return
                 } catch {
-                    logger.error("Failed to sync settings to daemon (attempt \(attempt)): \(error.localizedDescription)")
+                    guard !Task.isCancelled else { return }
+                    self.logger.error("Failed to sync settings to daemon (attempt \(attempt)): \(error.localizedDescription)")
                     if attempt < maxRetries {
-                        try? await Task.sleep(for: .milliseconds(500))
+                        do {
+                            try await Task.sleep(for: .milliseconds(500))
+                        } catch {
+                            return
+                        }
                     } else {
-                        daemonSyncError = true
-                        showDaemonErrorAlertIfNeeded()
+                        self.daemonSyncError = true
+                        self.showDaemonErrorAlertIfNeeded()
                     }
                 }
             }
@@ -129,84 +145,111 @@ class ChargeManager {
 
     func toggleChargeLimitOverride() {
         chargeLimitOverrideActive.toggle()
-        logger.info("Toggling charge limit override (now \(chargeLimitOverrideActive))")
-        if chargeLimitOverrideActive {
+        let targetState = chargeLimitOverrideActive
+        logger.info("Toggling charge limit override (now \(targetState))")
+        if targetState {
             forceDischargeActive = false
             chargeToLimitActive = false
             if Defaults[.calibrationStatus] != .idle {
                 Defaults[.calibrationStatus] = .idle
             }
         }
-        Task {
+        actionGeneration &+= 1
+        let gen = actionGeneration
+        actionTask?.cancel()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
             do {
-                if chargeLimitOverrideActive {
-                    try await batteryService.chargeToFull()
+                if targetState {
+                    try await self.batteryService.chargeToFull()
                 } else {
-                    try await batteryService.cancelOverride()
-                    syncSettingsToDaemon()
+                    try await self.batteryService.cancelOverride()
+                    self.syncSettingsToDaemon()
                 }
-                batteryService.scheduleSinglePoll()
+                guard !Task.isCancelled, self.actionGeneration == gen else { return }
+                self.batteryService.scheduleSinglePoll()
                 self.daemonError = nil
+            } catch is CancellationError {
+                return
             } catch {
-                logger.error("Failed to toggle charge limit override: \(error.localizedDescription)")
+                guard self.actionGeneration == gen else { return }
+                self.logger.error("Failed to toggle charge limit override: \(error.localizedDescription)")
                 self.daemonError = error.localizedDescription
-                chargeLimitOverrideActive.toggle() // revert on failure
+                self.chargeLimitOverrideActive = !targetState // revert on failure
             }
         }
     }
 
     func toggleForceDischarge() {
         forceDischargeActive.toggle()
-        logger.info("Toggling force discharge (now \(forceDischargeActive))")
-        if forceDischargeActive {
+        let targetState = forceDischargeActive
+        logger.info("Toggling force discharge (now \(targetState))")
+        if targetState {
             chargeLimitOverrideActive = false
             chargeToLimitActive = false
             if Defaults[.calibrationStatus] != .idle {
                 Defaults[.calibrationStatus] = .idle
             }
         }
-        Task {
+        actionGeneration &+= 1
+        let gen = actionGeneration
+        actionTask?.cancel()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
             do {
-                if forceDischargeActive {
-                    try await batteryService.disablePowerAdapter()
+                if targetState {
+                    try await self.batteryService.disablePowerAdapter()
                 } else {
-                    try await batteryService.cancelOverride()
-                    syncSettingsToDaemon()
+                    try await self.batteryService.cancelOverride()
+                    self.syncSettingsToDaemon()
                 }
-                batteryService.scheduleSinglePoll()
+                guard !Task.isCancelled, self.actionGeneration == gen else { return }
+                self.batteryService.scheduleSinglePoll()
                 self.daemonError = nil
+            } catch is CancellationError {
+                return
             } catch {
-                logger.error("Failed to toggle force discharge: \(error.localizedDescription)")
+                guard self.actionGeneration == gen else { return }
+                self.logger.error("Failed to toggle force discharge: \(error.localizedDescription)")
                 self.daemonError = error.localizedDescription
-                forceDischargeActive.toggle() // revert on failure
+                self.forceDischargeActive = !targetState // revert on failure
             }
         }
     }
 
     func toggleChargeToLimit() {
         chargeToLimitActive.toggle()
-        logger.info("Toggling charge to limit (now \(chargeToLimitActive))")
-        if chargeToLimitActive {
+        let targetState = chargeToLimitActive
+        logger.info("Toggling charge to limit (now \(targetState))")
+        if targetState {
             chargeLimitOverrideActive = false
             forceDischargeActive = false
             if Defaults[.calibrationStatus] != .idle {
                 Defaults[.calibrationStatus] = .idle
             }
         }
-        Task {
+        actionGeneration &+= 1
+        let gen = actionGeneration
+        actionTask?.cancel()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
             do {
-                if chargeToLimitActive {
-                    try await batteryService.chargeToLimit()
+                if targetState {
+                    try await self.batteryService.chargeToLimit()
                 } else {
-                    try await batteryService.cancelOverride()
-                    syncSettingsToDaemon()
+                    try await self.batteryService.cancelOverride()
+                    self.syncSettingsToDaemon()
                 }
-                batteryService.scheduleSinglePoll()
+                guard !Task.isCancelled, self.actionGeneration == gen else { return }
+                self.batteryService.scheduleSinglePoll()
                 self.daemonError = nil
+            } catch is CancellationError {
+                return
             } catch {
-                logger.error("Failed to toggle charge to limit: \(error.localizedDescription)")
+                guard self.actionGeneration == gen else { return }
+                self.logger.error("Failed to toggle charge to limit: \(error.localizedDescription)")
                 self.daemonError = error.localizedDescription
-                chargeToLimitActive.toggle() // revert on failure
+                self.chargeToLimitActive = !targetState // revert on failure
             }
         }
     }
@@ -214,5 +257,15 @@ class ChargeManager {
     func stop() {
         settingsObservation?.cancel()
         settingsObservation = nil
+        syncTask?.cancel()
+        syncTask = nil
+        actionTask?.cancel()
+        actionTask = nil
+    }
+
+    deinit {
+        settingsObservation?.cancel()
+        syncTask?.cancel()
+        actionTask?.cancel()
     }
 }

@@ -8,8 +8,11 @@ import SwiftUI
 class NotchHUDManager {
     private var windows: [NotchWindow] = []
     private let viewModel: MenuViewModel
-    private var observationTask: Task<Void, Never>?
-    private var hideTask: Task<Void, Never>?
+    private nonisolated(unsafe) var powerStateObservationTask: Task<Void, Never>?
+    private nonisolated(unsafe) var viewModelObservationTask: Task<Void, Never>?
+    private nonisolated(unsafe) var defaultsObservationTask: Task<Void, Never>?
+    private nonisolated(unsafe) var showAnimationTask: Task<Void, Never>?
+    private nonisolated(unsafe) var hideTask: Task<Void, Never>?
     private let state = NotchHUDState() // Persistent state for smooth animations
 
     // Track previous states to detect changes
@@ -27,61 +30,129 @@ class NotchHUDManager {
         startObserving()
     }
 
+    func stop() {
+        powerStateObservationTask?.cancel()
+        powerStateObservationTask = nil
+        viewModelObservationTask?.cancel()
+        viewModelObservationTask = nil
+        defaultsObservationTask?.cancel()
+        defaultsObservationTask = nil
+        showAnimationTask?.cancel()
+        showAnimationTask = nil
+        hideTask?.cancel()
+        hideTask = nil
+        for window in windows {
+            window.orderOut(nil)
+        }
+    }
+
+    deinit {
+        powerStateObservationTask?.cancel()
+        viewModelObservationTask?.cancel()
+        defaultsObservationTask?.cancel()
+        showAnimationTask?.cancel()
+        hideTask?.cancel()
+    }
+
     private func startObserving() {
-        observationTask = Task {
+        powerStateObservationTask = Task { [weak self] in
             // Wait for initial values to settle
-            try? await Task.sleep(for: .seconds(2))
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
 
             // Set initial state without triggering HUD
-            previousChargingMode = viewModel.chargingMode
-            previousLowPowerMode = viewModel.isLowPowerModeEnabled
-            previousForceDischarge = viewModel.forceDischargeActive
-            previousAdapterConnected = viewModel.adapterConnected
-            previousCalibrationStatus = Defaults[.calibrationStatus]
-            previousChargeLimitOverride = viewModel.chargeLimitOverrideActive
-            previousChargeToLimit = viewModel.chargeToLimitActive
-            previousManageCharging = Defaults[.manageCharging]
+            self.previousChargingMode = self.viewModel.chargingMode
+            self.previousLowPowerMode = self.viewModel.isLowPowerModeEnabled
+            self.previousForceDischarge = self.viewModel.forceDischargeActive
+            self.previousAdapterConnected = self.viewModel.adapterConnected
+            self.previousCalibrationStatus = Defaults[.calibrationStatus]
+            self.previousChargeLimitOverride = self.viewModel.chargeLimitOverrideActive
+            self.previousChargeToLimit = self.viewModel.chargeToLimitActive
+            self.previousManageCharging = Defaults[.manageCharging]
 
             for await _ in NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange) {
-                // To allow Low Power Mode observation without polling
-                Task { @MainActor in
-                    self.checkStateAndShowHUD()
-                }
+                guard !Task.isCancelled else { break }
+                self.checkStateAndShowHUD()
             }
         }
 
-        Task {
+        viewModelObservationTask = Task { [weak self] in
             // Give time for initial properties to settle
-            try? await Task.sleep(for: .seconds(2))
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
             while !Task.isCancelled {
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = viewModel.chargingMode
-                        _ = viewModel.isLowPowerModeEnabled
-                        _ = viewModel.forceDischargeActive
-                        _ = viewModel.adapterConnected
-                        _ = viewModel.chargeLimitOverrideActive
-                        _ = viewModel.chargeToLimitActive
-                    } onChange: {
-                        Task { @MainActor in
-                            continuation.resume()
+                guard let self else { return }
+                let gate = HUDContinuationGate()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        gate.store(continuation)
+                        withObservationTracking {
+                            _ = self.viewModel.chargingMode
+                            _ = self.viewModel.isLowPowerModeEnabled
+                            _ = self.viewModel.forceDischargeActive
+                            _ = self.viewModel.adapterConnected
+                            _ = self.viewModel.chargeLimitOverrideActive
+                            _ = self.viewModel.chargeToLimitActive
+                        } onChange: {
+                            Task { @MainActor in
+                                gate.resume()
+                            }
                         }
                     }
+                } onCancel: {
+                    gate.resume()
                 }
-                checkStateAndShowHUD()
+                guard !Task.isCancelled else { break }
+                self.checkStateAndShowHUD()
             }
         }
 
-        Task {
+        defaultsObservationTask = Task { [weak self] in
             // Observe defaults for calibration
             for await _ in Defaults.updates(
                 [.calibrationStatus, .manageCharging],
                 initial: false
             ) {
-                Task { @MainActor in
-                    self.checkStateAndShowHUD()
-                }
+                guard let self, !Task.isCancelled else { break }
+                self.checkStateAndShowHUD()
             }
+        }
+    }
+
+    private nonisolated final class HUDContinuationGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var alreadyResumed = false
+
+        func store(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if alreadyResumed {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func resume() {
+            lock.lock()
+            guard !alreadyResumed else {
+                lock.unlock()
+                return
+            }
+            alreadyResumed = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume()
         }
     }
 
@@ -316,10 +387,16 @@ class NotchHUDManager {
             }
         }
 
+        showAnimationTask?.cancel()
         if !wasVisible {
             // Trigger animation on next runloop tick so view is in hierarchy
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(50))
+            showAnimationTask = Task { @MainActor [weak self] in
+                do {
+                    try await Task.sleep(for: .milliseconds(50))
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled else { return }
                 self.state.isVisible = true
             }
         } else {
@@ -330,16 +407,26 @@ class NotchHUDManager {
         hideTask?.cancel()
 
         // Create new hide task
-        hideTask = Task {
+        hideTask = Task { [weak self] in
             let duration = Defaults[.notchHUDDisplayDuration]
-            try? await Task.sleep(for: .seconds(duration))
-            guard !Task.isCancelled else { return }
+            do {
+                try await Task.sleep(for: .seconds(duration))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
 
+            self.showAnimationTask?.cancel()
+            self.showAnimationTask = nil
             // Trigger SwiftUI collapse animation
-            state.isVisible = false
+            self.state.isVisible = false
 
             // Wait for spring animation to finish then close windows
-            try? await Task.sleep(for: .milliseconds(400))
+            do {
+                try await Task.sleep(for: .milliseconds(400))
+            } catch {
+                return
+            }
             guard !Task.isCancelled else { return }
             for window in self.windows {
                 window.orderOut(nil)

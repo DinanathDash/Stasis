@@ -12,6 +12,8 @@ class NotchWindow: NSPanel {
     /// The height of the content area (excluding shadow padding).
     var contentHeight: CGFloat = 140
 
+    private var presentationGeneration: UInt64 = 0
+
     init() {
         super.init(
             contentRect: .zero,
@@ -36,6 +38,7 @@ class NotchWindow: NSPanel {
     /// The window is positioned at `CGShieldingWindowLevel` (above everything)
     /// centered at the top of the target screen, flush with the top edge.
     func showNotch<Content: View>(on screen: NSScreen, content: Content) {
+        presentationGeneration &+= 1
         // Use maximum possible window level to guarantee appearing above all other HUDs like Alcove
         level = NSWindow.Level(rawValue: Int(Int32.max))
         collectionBehavior = [.stationary, .canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -61,6 +64,7 @@ class NotchWindow: NSPanel {
 
     /// Show as a floating pill at the top of the screen (fallback for non-notch Macs).
     func showPill<Content: View>(on screen: NSScreen, content: Content) {
+        presentationGeneration &+= 1
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
@@ -86,12 +90,14 @@ class NotchWindow: NSPanel {
 
     /// Hide with a fade-out animation.
     func hideNotch(completion: (@Sendable () -> Void)? = nil) {
+        let generation = presentationGeneration
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.3
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            DispatchQueue.main.async {
-                self?.orderOut(nil)
+            Task { @MainActor in
+                guard let self, self.presentationGeneration == generation else { return }
+                self.orderOut(nil)
                 completion?()
             }
         }

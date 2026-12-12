@@ -6,11 +6,16 @@ enum AppRestartHelper {
     static func restartApp() {
         let url = Bundle.main.bundleURL
         let task = Process()
-        task.launchPath = "/usr/bin/open"
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         task.arguments = ["-n", url.path]
-        try? task.run()
-
-        exit(0)
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+            exit(0)
+        } catch {
+            StasisLogger.error("Failed to relaunch app: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -79,7 +84,6 @@ struct LanguageSelectionDialog: View {
         } else {
             UserDefaults.standard.removeObject(forKey: "AppleLanguages")
         }
-        UserDefaults.standard.synchronize()
 
         AppRestartHelper.restartApp()
     }

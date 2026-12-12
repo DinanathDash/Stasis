@@ -1,7 +1,6 @@
 import SwiftUI
 
-@MainActor
-struct NotchShape: Shape {
+nonisolated struct NotchShape: Shape {
     var topCornerRadius: CGFloat
     var bottomCornerRadius: CGFloat
 
@@ -10,7 +9,7 @@ struct NotchShape: Shape {
         self.bottomCornerRadius = bottomCornerRadius
     }
 
-    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { .init(topCornerRadius, bottomCornerRadius) }
         set {
             topCornerRadius = newValue.first
@@ -18,7 +17,7 @@ struct NotchShape: Shape {
         }
     }
 
-    nonisolated func path(in rect: CGRect) -> Path {
+    func path(in rect: CGRect) -> Path {
         var path = Path()
 
         // Start at the top-left corner
