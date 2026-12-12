@@ -16,6 +16,7 @@ enum ChargingPowerEvents {
     }
 
     static var chargingMode = ChargingMode.standard
+    private static var sailingLatch = SailingLatch()
     private static var powerToken: Int32 = 0
     private static var percentToken: Int32 = 0
     private static var isRunning = false
@@ -155,12 +156,14 @@ enum ChargingPowerEvents {
 
         // Force Discharge
         if chargingMode == .forceDischarge {
+            sailingLatch.reset()
             _ = ChargingPowerState.disableCharging(force: force)
             return ChargingPowerState.disablePowerAdapter(force: force)
         }
 
         // Charging Management Off
         if !ChargingSettings.manageCharging {
+            sailingLatch.reset()
             if ChargingPowerState.nativeMode {
                 ChargingPowerState.applyNativeLimit(100)
             }
@@ -174,6 +177,7 @@ enum ChargingPowerEvents {
 
         if !isUnlimited {
             chargingMode = .standard
+            sailingLatch.reset()
             return ChargingPowerState.disableCharging(force: force)
         }
 
@@ -188,9 +192,15 @@ enum ChargingPowerEvents {
 
         // Legacy macOS 26 (inhibit-based — strictly restored)
         let sailingActive = ChargingSettings.sailingMode && chargingMode == .standard
-        let sailingThreshold: UInt8 = sailingActive
+        let sailingThreshold: UInt8? = sailingActive
             ? (limit >= ChargingSettings.sailingModeLimit ? limit - ChargingSettings.sailingModeLimit : 0)
-            : 0
+            : nil
+        let shouldPauseForSailing = sailingLatch.shouldPause(
+            percent: percent,
+            limit: limit,
+            threshold: sailingThreshold,
+            active: sailingActive
+        )
 
         if percent >= limit {
             if chargingMode == .toFull, percent < 100 {
@@ -210,7 +220,7 @@ enum ChargingPowerEvents {
             }
         } else {
             _ = ChargingPowerState.enablePowerAdapter(force: force)
-            if sailingActive, percent >= sailingThreshold {
+            if shouldPauseForSailing {
                 if ChargingPowerState.isChargingDisabled() {
                     ChargingPowerState.syncMagSafeState(percent: percent)
                     return (true, nil)
@@ -239,7 +249,15 @@ enum ChargingPowerEvents {
         }
 
         let sailingActive = ChargingSettings.sailingMode && chargingMode == .standard
-        let sailingThreshold = powerUISailingThreshold(limit: limit, session: session)
+        let sailingThreshold = sailingActive
+            ? powerUISailingThreshold(limit: limit, session: session).map(UInt8.init)
+            : nil
+        let shouldPauseForSailing = sailingLatch.shouldPause(
+            percent: percent,
+            limit: limit,
+            threshold: sailingThreshold,
+            active: sailingActive
+        )
 
         if percent >= limit {
             if chargingMode == .toFull, percent < 100 {
@@ -266,7 +284,7 @@ enum ChargingPowerEvents {
                 }
                 return ChargingPowerState.disableCharging(force: force)
             }
-        } else if let threshold = sailingThreshold, Int(percent) >= threshold {
+        } else if shouldPauseForSailing {
             // Sailing zone
             // Raise the ceiling to (at least) current percent to pause charging without draining
             ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
@@ -277,7 +295,7 @@ enum ChargingPowerEvents {
             }
             return ChargingPowerState.disableCharging(force: force)
         } else {
-            // Below threshold (or sailing off): charge to limit
+            // Below threshold, sailing off, or climbing to limit before latching: charge to limit
             ChargingPowerState.applyNativeLimit(Int(limit))
             _ = ChargingPowerState.enablePowerAdapter(force: force)
             return ChargingPowerState.enableCharging(force: force)

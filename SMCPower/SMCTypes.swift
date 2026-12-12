@@ -72,3 +72,48 @@ public struct DeviceCapabilities: Sendable {
         )
     }
 }
+
+/// Tracks whether a plugged-in charging session has reached `limit` before allowing
+/// sailing mode to pause charging inside `[threshold, limit)`.
+public struct SailingLatch: Sendable {
+    public private(set) var hasReachedLimit = false
+    private var lastEvaluatedLimit: UInt8?
+
+    public init() {}
+
+    public mutating func reset() {
+        hasReachedLimit = false
+        lastEvaluatedLimit = nil
+    }
+
+    public mutating func shouldPause(
+        percent: UInt8,
+        limit: UInt8,
+        threshold: UInt8?,
+        active: Bool
+    ) -> Bool {
+        // Raising the charge limit mid-cycle invalidates a prior reach of the lower limit.
+        if let previousLimit = lastEvaluatedLimit, limit > previousLimit {
+            hasReachedLimit = false
+        }
+        lastEvaluatedLimit = limit
+
+        guard active, let threshold, threshold < limit else {
+            hasReachedLimit = false
+            return false
+        }
+
+        if percent >= limit {
+            hasReachedLimit = true
+            return false
+        }
+
+        if percent < threshold {
+            hasReachedLimit = false
+            return false
+        }
+
+        return hasReachedLimit
+    }
+}
+
