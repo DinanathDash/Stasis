@@ -19,14 +19,28 @@ enum AppResetHelper {
         // Remove all persisted defaults for this app bundle
         let bundleID = Bundle.main.bundleIdentifier ?? "com.dinanathdash.stasis"
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
-        UserDefaults.standard.synchronize() // Force write
 
         // Reset system permissions (Accessibility, Background Items, etc.) to force OS cache flush
         let tccProcess = Process()
-        tccProcess.launchPath = "/usr/bin/tccutil"
+        tccProcess.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
         tccProcess.arguments = ["reset", "All", bundleID]
-        try? tccProcess.run()
-        tccProcess.waitUntilExit()
+        tccProcess.standardOutput = FileHandle.nullDevice
+        tccProcess.standardError = FileHandle.nullDevice
+
+        await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                do {
+                    try tccProcess.run()
+                    tccProcess.waitUntilExit()
+                } catch {
+                    return
+                }
+            }.value
+        } onCancel: {
+            if tccProcess.isRunning {
+                tccProcess.terminate()
+            }
+        }
     }
 }
 

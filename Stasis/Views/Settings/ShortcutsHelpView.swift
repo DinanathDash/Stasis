@@ -3,7 +3,7 @@ import SwiftUI
 import smc_power
 
 struct ShortcutItem: Identifiable {
-    let id = UUID()
+    var id: String { urlString }
     let title: LocalizedStringResource
     let description: LocalizedStringResource
     let urlString: String

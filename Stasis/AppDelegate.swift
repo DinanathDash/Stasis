@@ -19,6 +19,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsObservation: Task<Void, Never>?
     private var adapterObservation: Task<Void, Never>?
     private var significantEnergyObservation: Task<Void, Never>?
+    private var startupTask: Task<Void, Never>?
+    private var didWakeObserver: NSObjectProtocol?
     private var isMenuOpen = false
     private var needsMenuRebuild = false
 
@@ -77,6 +79,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             IOServiceMatching("AppleSmartBattery")
         )
         guard batteryIOService != 0 else {
+            Self.isRestarting = true
             NSApplication.shared.terminate(nil)
             return
         }
@@ -91,7 +94,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do {
                     try ChargingHelperManager.shared.forceUpgrade()
                 } catch {
-                    print("ERROR: forceUpgrade failed with \(error)")
+                    StasisLogger.error("forceUpgrade failed: \(error.localizedDescription)")
                 }
             }
             forceSyncSettings()
@@ -107,10 +110,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             andEventID: AEEventID(kAEGetURL)
         )
 
-        Task {
-            await setupServices()
-            setupMenu()
-            updaterManager.start()
+        startupTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            await self.setupServices()
+            guard !Task.isCancelled else { return }
+            self.setupMenu()
+            self.updaterManager.start()
         }
     }
 
@@ -157,6 +162,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             return .terminateNow
         }
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        startupTask?.cancel()
+        startupTask = nil
+        settingsObservation?.cancel()
+        settingsObservation = nil
+        adapterObservation?.cancel()
+        adapterObservation = nil
+        significantEnergyObservation?.cancel()
+        significantEnergyObservation = nil
+        if let didWakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(didWakeObserver)
+            self.didWakeObserver = nil
+        }
+        notchHUDManager?.stop()
+        calibrationManager?.stop()
+        chargeManager?.stop()
+        significantEnergyService?.stopOpenMenuPolling()
+        batteryService?.stop()
+        ChargingHelperManager.shared.disconnect()
+        StasisLogger.flush()
     }
 
     private func setupServices() async {
@@ -215,52 +242,100 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ],
                 initial: false
             ) {
-                self?.rebuildMenu()
+                guard let self, !Task.isCancelled else { return }
+                self.rebuildMenu()
             }
         }
 
         adapterObservation = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                self.rebuildMenu()
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = self.viewModel.adapterConnected
-                    } onChange: {
-                        Task { @MainActor in
-                            continuation.resume()
+                let gate = ObservationContinuationGate()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        gate.store(continuation)
+                        withObservationTracking {
+                            _ = self.viewModel.adapterConnected
+                        } onChange: {
+                            Task { @MainActor in
+                                gate.resume()
+                            }
                         }
                     }
+                } onCancel: {
+                    gate.resume()
                 }
+                guard !Task.isCancelled else { break }
+                self.rebuildMenu()
             }
         }
 
         significantEnergyObservation = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                self.rebuildMenu()
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = self.significantEnergyService.apps
-                    } onChange: {
-                        Task { @MainActor in
-                            continuation.resume()
+                let gate = ObservationContinuationGate()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        gate.store(continuation)
+                        withObservationTracking {
+                            _ = self.significantEnergyService.apps
+                        } onChange: {
+                            Task { @MainActor in
+                                gate.resume()
+                            }
                         }
                     }
+                } onCancel: {
+                    gate.resume()
                 }
+                guard !Task.isCancelled else { break }
+                self.rebuildMenu()
             }
         }
 
-        NSWorkspace.shared.notificationCenter.addObserver(
+        if let didWakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(didWakeObserver)
+        }
+        didWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.chargeManager.forceSyncSettings()
-                self.batteryService.scheduleSinglePoll()
+                self.chargeManager?.forceSyncSettings()
+                self.batteryService?.scheduleSinglePoll()
             }
+        }
+    }
+
+    private nonisolated final class ObservationContinuationGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var alreadyResumed = false
+
+        func store(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if alreadyResumed {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func resume() {
+            lock.lock()
+            guard !alreadyResumed else {
+                lock.unlock()
+                return
+            }
+            alreadyResumed = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume()
         }
     }
 

@@ -24,14 +24,15 @@ class SMCReaderConnection {
 
     func connect() {
         logger.info("Setting up XPC connection to \(self.serviceName)")
-        connection = NSXPCConnection(serviceName: serviceName)
-        connection?.remoteObjectInterface = NSXPCInterface(
+        disconnect()
+        let newConnection = NSXPCConnection(serviceName: serviceName)
+        newConnection.remoteObjectInterface = NSXPCInterface(
             with: HelperProtocol.self
         )
 
-        connection?.invalidationHandler = { [weak self] in
+        newConnection.invalidationHandler = { [weak self, weak newConnection] in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let newConnection, self.connection === newConnection else { return }
                 self.logger.error("XPC connection invalidated")
                 self.connection = nil
                 self.reconnectTask?.cancel()
@@ -39,16 +40,18 @@ class SMCReaderConnection {
             }
         }
 
-        connection?.interruptionHandler = { [weak self] in
+        newConnection.interruptionHandler = { [weak self, weak newConnection] in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let newConnection, self.connection === newConnection else { return }
                 self.logger.warning("XPC connection interrupted")
+                newConnection.invalidate()
                 self.connection = nil
                 self.scheduleReconnect()
             }
         }
 
-        connection?.resume()
+        newConnection.resume()
+        connection = newConnection
         reconnectAttempts = 0
         logger.info("XPC connection resumed")
     }
@@ -61,6 +64,7 @@ class SMCReaderConnection {
             return
         }
 
+        reconnectTask?.cancel()
         reconnectAttempts += 1
         let delay =
             Self.baseReconnectDelay * pow(2.0, Double(reconnectAttempts - 1))
@@ -68,15 +72,14 @@ class SMCReaderConnection {
             "Scheduling reconnect attempt \(self.reconnectAttempts) in \(delay)s"
         )
 
-        reconnectTask = Task {
+        reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            self.connect()
+            self?.connect()
         }
     }
 
     func disconnect() {
-        logger.info("Disconnecting XPC connection")
         reconnectTask?.cancel()
         reconnectTask = nil
         connection?.invalidate()

@@ -79,10 +79,10 @@ class MenuViewModel {
 
     var adapterConnected: Bool = false
 
-    private var metricsObservation: Task<Void, Never>?
-    private var settingsObservation: Task<Void, Never>?
-    private var uptimeTask: Task<Void, Never>?
-    private var powerModeObservation: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var metricsObservation: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var settingsObservation: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var uptimeTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var powerModeObservation: Task<Void, Never>?
     private var trendSample: (date: Date, percentage: Int, isCharging: Bool)?
     private var currentTrendMinutes: Int?
     private var stableOutputPorts: [OutputPortPower] = []
@@ -111,21 +111,27 @@ class MenuViewModel {
 
     private func startObservingMetrics() {
         metricsObservation = Task { [weak self] in
-            guard let self else { return }
             while !Task.isCancelled {
+                guard let self else { return }
                 self.updateFormattedValues(
                     from: self.batteryService.metrics,
                     adapter: self.batteryService.adapterMetrics
                 )
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = self.batteryService.metrics
-                        _ = self.batteryService.adapterMetrics
-                    } onChange: {
-                        Task { @MainActor in
-                            continuation.resume()
+                let gate = ObservationGate()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        gate.store(continuation)
+                        withObservationTracking {
+                            _ = self.batteryService.metrics
+                            _ = self.batteryService.adapterMetrics
+                        } onChange: {
+                            Task { @MainActor in
+                                gate.resume()
+                            }
                         }
                     }
+                } onCancel: {
+                    gate.resume()
                 }
             }
         }
@@ -140,7 +146,7 @@ class MenuViewModel {
                 ],
                 initial: false
             ) {
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.updateFormattedValues(
                     from: self.batteryService.metrics,
                     adapter: self.batteryService.adapterMetrics
@@ -151,13 +157,43 @@ class MenuViewModel {
 
     private func startObservingPowerMode() {
         powerModeObservation = Task { [weak self] in
-            guard let self else { return }
             for await _ in NotificationCenter.default.notifications(
                 named: .NSProcessInfoPowerStateDidChange
             ) {
+                guard let self, !Task.isCancelled else { return }
                 self.isLowPowerModeEnabled =
                     ProcessInfo.processInfo.isLowPowerModeEnabled
             }
+        }
+    }
+
+    private nonisolated final class ObservationGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var alreadyResumed = false
+
+        func store(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if alreadyResumed {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func resume() {
+            lock.lock()
+            guard !alreadyResumed else {
+                lock.unlock()
+                return
+            }
+            alreadyResumed = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume()
         }
     }
 
@@ -515,8 +551,13 @@ class MenuViewModel {
 
         uptimeTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                self?.updateUptimeText()
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    break
+                }
+                guard let self, !Task.isCancelled else { break }
+                self.updateUptimeText()
             }
         }
     }
@@ -626,9 +667,9 @@ class MenuViewModel {
         let remainingToTarget = max(0, targetPercentage - batteryPercentage)
         let remainingToFull = max(1, 100 - batteryPercentage)
         let scaled =
-            Double(reportedMinutes) * Double(remainingToTarget)
-                / Double(remainingToFull)
-        return Int(ceil(scaled))
+            ceil(Double(reportedMinutes) * Double(remainingToTarget) / Double(remainingToFull))
+        guard scaled.isFinite, scaled >= 0, scaled < Double(Int.max) else { return reportedMinutes }
+        return Int(scaled)
     }
 
     private var chargingTargetPercentage: Int {
@@ -648,12 +689,14 @@ class MenuViewModel {
         guard currentCapacity > 0, maxCapacity > 0 else { return nil }
 
         let targetPercentage = chargingTargetPercentage
-        let targetCapacity = Int(
-            Double(maxCapacity) * Double(targetPercentage) / 100.0
-        )
+        let rawTargetCapacity = Double(maxCapacity) * Double(targetPercentage) / 100.0
+        guard rawTargetCapacity.isFinite, rawTargetCapacity >= 0, rawTargetCapacity < Double(Int.max) else {
+            return nil
+        }
+        let targetCapacity = Int(rawTargetCapacity)
 
         if isCharging {
-            guard batteryCurrent > 0.05 else { return nil }
+            guard batteryCurrent.isFinite, batteryCurrent > 0.05 else { return nil }
             let remainingCapacity = targetCapacity - currentCapacity
             if remainingCapacity <= 0 {
                 return 0
@@ -662,15 +705,17 @@ class MenuViewModel {
             // batteryCurrent is in Amps (e.g. 1.5). Capacity is in mAh (e.g. 4000).
             // Convert Amps to mA
             let chargeRate_mA = batteryCurrent * 1000.0
-            let hours = Double(remainingCapacity) / chargeRate_mA
-            return Int(ceil(hours * 60))
+            let rawMinutes = ceil((Double(remainingCapacity) / chargeRate_mA) * 60.0)
+            guard rawMinutes.isFinite, rawMinutes >= 0, rawMinutes <= 100_000 else { return nil }
+            return Int(rawMinutes)
         } else {
-            guard batteryCurrent < -0.05 else { return nil }
+            guard batteryCurrent.isFinite, batteryCurrent < -0.05 else { return nil }
             // Discharge
             // Time to empty
             let dischargeRate_mA = abs(batteryCurrent * 1000.0)
-            let hours = Double(currentCapacity) / dischargeRate_mA
-            return Int(hours * 60)
+            let rawMinutes = (Double(currentCapacity) / dischargeRate_mA) * 60.0
+            guard rawMinutes.isFinite, rawMinutes >= 0, rawMinutes <= 100_000 else { return nil }
+            return Int(rawMinutes)
         }
     }
 
@@ -706,9 +751,9 @@ class MenuViewModel {
         let deltaPercent = abs(batteryPercentage - previous.percentage)
         if deltaPercent > 0 {
             let elapsedMinutes = now.timeIntervalSince(previous.date) / 60
-            if elapsedMinutes >= 0.5 || deltaPercent >= 1 {
+            if elapsedMinutes >= 0.5 {
                 let percentPerMinute = Double(deltaPercent) / elapsedMinutes
-                if percentPerMinute > 0 {
+                if percentPerMinute.isFinite, percentPerMinute > 0 {
                     let remainingPercent: Int = {
                         if isCharging {
                             return max(
@@ -722,9 +767,10 @@ class MenuViewModel {
                     if remainingPercent == 0 {
                         currentTrendMinutes = 0
                     } else {
-                        currentTrendMinutes = Int(
-                            ceil(Double(remainingPercent) / percentPerMinute)
-                        )
+                        let rawMinutes = ceil(Double(remainingPercent) / percentPerMinute)
+                        if rawMinutes.isFinite, rawMinutes >= 0, rawMinutes <= 100_000 {
+                            currentTrendMinutes = Int(rawMinutes)
+                        }
                     }
                 }
             }
@@ -756,11 +802,9 @@ class MenuViewModel {
     }
 
     deinit {
-        MainActor.assumeIsolated {
-            metricsObservation?.cancel()
-            settingsObservation?.cancel()
-            uptimeTask?.cancel()
-            powerModeObservation?.cancel()
-        }
+        metricsObservation?.cancel()
+        settingsObservation?.cancel()
+        uptimeTask?.cancel()
+        powerModeObservation?.cancel()
     }
 }

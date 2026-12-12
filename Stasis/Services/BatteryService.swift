@@ -40,10 +40,10 @@ class BatteryService {
     )
     private let ioKitService = IOKitService()
 
-    private var ioKitMonitorTask: Task<Void, Never>?
-    private var smcPollTask: Task<Void, Never>?
-    private var backgroundPollTask: Task<Void, Never>?
-    private var delayedPollTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var ioKitMonitorTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var smcPollTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var backgroundPollTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var delayedPollTask: Task<Void, Never>?
     private var chargingTransitionCandidate: ChargingTransitionCandidate?
     private var chargingTransitionCandidateCount: Int = 0
 
@@ -108,19 +108,24 @@ class BatteryService {
 
     private func startIOKitMonitoring() {
         logger.info("Starting IOKit monitoring in main app")
-        ioKitMonitorTask = Task {
-            for await (newBatteryMetrics, newAdapterMetrics) in self.ioKitService.metricsStream() {
+        ioKitMonitorTask = Task { [weak self] in
+            guard let stream = self?.ioKitService.metricsStream() else { return }
+            for await (newBatteryMetrics, newAdapterMetrics) in stream {
                 guard !Task.isCancelled else { break }
-                self.handleIOKitUpdate(newBatteryMetrics, adapterUpdate: newAdapterMetrics)
+                self?.handleIOKitUpdate(newBatteryMetrics, adapterUpdate: newAdapterMetrics)
             }
         }
     }
 
     private func startBackgroundPolling() {
-        backgroundPollTask = Task {
+        backgroundPollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(10))
-                guard !Task.isCancelled else { break }
+                do {
+                    try await Task.sleep(for: .seconds(10))
+                } catch {
+                    break
+                }
+                guard let self, !Task.isCancelled else { break }
                 if self.smcPollTask == nil {
                     await self.pollSMCOnce()
                 }
@@ -136,11 +141,15 @@ class BatteryService {
 
         logger.info("Enabling fast SMC polling")
 
-        smcPollTask = Task {
-            await self.pollSMCOnce()
+        smcPollTask = Task { [weak self] in
+            await self?.pollSMCOnce()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { break }
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    break
+                }
+                guard let self, !Task.isCancelled else { break }
                 await self.pollSMCOnce()
             }
         }
@@ -156,10 +165,14 @@ class BatteryService {
 
     func scheduleSinglePoll(delay: Duration = .seconds(3)) {
         delayedPollTask?.cancel()
-        delayedPollTask = Task {
-            try? await Task.sleep(for: delay)
+        delayedPollTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
             guard !Task.isCancelled else { return }
-            await self.pollSMCOnce()
+            await self?.pollSMCOnce()
         }
     }
 
@@ -518,8 +531,18 @@ class BatteryService {
         ioKitMonitorTask = nil
         smcPollTask?.cancel()
         smcPollTask = nil
+        backgroundPollTask?.cancel()
+        backgroundPollTask = nil
         delayedPollTask?.cancel()
         delayedPollTask = nil
+        ioKitService.stop()
         xpcManager.disconnect()
+    }
+
+    deinit {
+        ioKitMonitorTask?.cancel()
+        smcPollTask?.cancel()
+        backgroundPollTask?.cancel()
+        delayedPollTask?.cancel()
     }
 }

@@ -58,6 +58,10 @@ public final class ChargingHelperLogger: @unchecked Sendable {
             }
         }
     }
+
+    public static func flush() {
+        shared.queue.sync {}
+    }
 }
 
 public struct ChargingHelperLog: Sendable {

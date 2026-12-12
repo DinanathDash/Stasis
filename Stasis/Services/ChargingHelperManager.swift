@@ -8,23 +8,64 @@ enum ChargingHelperStatus {
     case installed
 }
 
-/// Resumes a `CheckedContinuation` at most once, guarding against the XPC reply and a
-/// fallback timeout both firing (a double-resume is a runtime crash).
-private nonisolated final class ResumeOnce: @unchecked Sendable {
+/// Resumes a `CheckedContinuation` at most once, guarding against concurrent XPC
+/// error handlers, reply blocks, or timeouts firing twice.
+private nonisolated final class ResumeOnce<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var isResumed = false
-    private let continuation: CheckedContinuation<Void, Never>
+    private let continuation: CheckedContinuation<T, Never>
 
-    init(_ continuation: CheckedContinuation<Void, Never>) {
+    init(_ continuation: CheckedContinuation<T, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(returning value: T) {
+        lock.lock()
+        guard !isResumed else {
+            lock.unlock()
+            return
+        }
+        isResumed = true
+        lock.unlock()
+        continuation.resume(returning: value)
+    }
+}
+
+private nonisolated extension ResumeOnce where T == Void {
+    func resume() {
+        resume(returning: ())
+    }
+}
+
+private nonisolated final class ResumeThrowingOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isResumed = false
+    private let continuation: CheckedContinuation<Void, Error>
+
+    init(_ continuation: CheckedContinuation<Void, Error>) {
         self.continuation = continuation
     }
 
     func resume() {
         lock.lock()
-        defer { lock.unlock() }
-        guard !isResumed else { return }
+        guard !isResumed else {
+            lock.unlock()
+            return
+        }
         isResumed = true
+        lock.unlock()
         continuation.resume()
+    }
+
+    func resume(throwing error: Error) {
+        lock.lock()
+        guard !isResumed else {
+            lock.unlock()
+            return
+        }
+        isResumed = true
+        lock.unlock()
+        continuation.resume(throwing: error)
     }
 }
 
@@ -38,6 +79,7 @@ class ChargingHelperManager {
 
     private var service: SMAppService
     private var connection: NSXPCConnection?
+    private var upgradeTask: Task<Void, Never>?
     private let logger = StasisLog(category: "ChargingHelperManager")
 
     private(set) var helperStatus: ChargingHelperStatus
@@ -81,6 +123,7 @@ class ChargingHelperManager {
 
     func forceUpgrade() throws {
         logger.info("Force upgrading charging helper daemon")
+        upgradeTask?.cancel()
         disconnect()
         try? service.unregister()
 
@@ -90,30 +133,32 @@ class ChargingHelperManager {
         // because its cache is in a race condition.
         // We MUST wait at least 1.0 second before registering the new one.
         // To avoid blocking the main thread during app launch, we do this asynchronously.
-        Task {
+        upgradeTask = Task { [weak self] in
+            defer { self?.upgradeTask = nil }
             do {
                 try await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
 
                 // Re-instantiate to clear internal SMAppService state
                 let newService = SMAppService.daemon(plistName: Self.plistName)
                 try newService.register()
 
-                await MainActor.run {
-                    self.service = newService
-                    self.logger.info("Force upgrade register successful")
-                    self.refreshStatus()
-                }
+                self?.service = newService
+                self?.logger.info("Force upgrade register successful")
+                self?.refreshStatus()
+            } catch is CancellationError {
+                return
             } catch {
-                await MainActor.run {
-                    self.logger.error("Force upgrade register failed: \(error.localizedDescription)")
-                    self.refreshStatus()
-                }
+                self?.logger.error("Force upgrade register failed: \(error.localizedDescription)")
+                self?.refreshStatus()
             }
         }
     }
 
     func uninstall() async throws {
         logger.info("Unregistering charging helper daemon")
+        upgradeTask?.cancel()
+        upgradeTask = nil
         // Reset the SMC to its default state before uninstalling so the Mac isn't stuck at 80%
         if let helper = getHelper(errorHandler: { _ in }) {
             // Wait briefly for the reset to complete before we destroy the daemon, without
@@ -133,7 +178,6 @@ class ChargingHelperManager {
 
         // Force the UI toggle off since the helper is gone
         UserDefaults.standard.set(false, forKey: "manageCharging")
-        UserDefaults.standard.synchronize()
     }
 
     func refreshStatus() {
@@ -141,8 +185,8 @@ class ChargingHelperManager {
         switch currentStatus {
         case .enabled:
             helperStatus = .installed
-            Task {
-                guard !(await checkLiveness()) else { return }
+            Task { [weak self] in
+                guard let self, !(await self.checkLiveness()) else { return }
                 self.logger.warning("Charging helper is registered but not responding")
             }
         case .requiresApproval: helperStatus = .requiresApproval
@@ -152,15 +196,16 @@ class ChargingHelperManager {
 
     private func checkLiveness() async -> Bool {
         return await withCheckedContinuation { continuation in
+            let once = ResumeOnce(continuation)
             guard let helper = getHelper(errorHandler: { _ in
-                continuation.resume(returning: false)
+                once.resume(returning: false)
             }) else {
-                continuation.resume(returning: false)
+                once.resume(returning: false)
                 return
             }
 
             helper.ping { success in
-                continuation.resume(returning: success)
+                once.resume(returning: success)
             }
         }
     }
@@ -183,18 +228,19 @@ class ChargingHelperManager {
             with: ChargingHelperProtocol.self
         )
 
-        newConnection.invalidationHandler = { [weak self] in
+        newConnection.invalidationHandler = { [weak self, weak newConnection] in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let newConnection, self.connection === newConnection else { return }
                 self.logger.warning("Charging helper XPC connection invalidated")
                 self.connection = nil
             }
         }
 
-        newConnection.interruptionHandler = { [weak self] in
+        newConnection.interruptionHandler = { [weak self, weak newConnection] in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let newConnection, self.connection === newConnection else { return }
                 self.logger.warning("Charging helper XPC connection interrupted")
+                newConnection.invalidate()
                 self.connection = nil
             }
         }
@@ -210,18 +256,19 @@ class ChargingHelperManager {
 
     func setLowPowerMode(_ enabled: Bool) async throws {
         return try await withCheckedThrowingContinuation { continuation in
+            let once = ResumeThrowingOnce(continuation)
             guard let helper = getHelper(errorHandler: { error in
-                continuation.resume(throwing: error)
+                once.resume(throwing: error)
             }) else {
-                continuation.resume(throwing: NSError(domain: "ChargingHelperManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Helper not available"]))
+                once.resume(throwing: NSError(domain: "ChargingHelperManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Helper not available"]))
                 return
             }
 
             helper.setLowPowerMode(enabled: enabled) { success, errorMessage in
                 if success {
-                    continuation.resume()
+                    once.resume()
                 } else {
-                    continuation.resume(throwing: NSError(domain: "ChargingHelperManager", code: 2, userInfo: [NSLocalizedDescriptionKey: errorMessage ?? "Unknown error"]))
+                    once.resume(throwing: NSError(domain: "ChargingHelperManager", code: 2, userInfo: [NSLocalizedDescriptionKey: errorMessage ?? "Unknown error"]))
                 }
             }
         }

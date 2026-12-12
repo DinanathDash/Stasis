@@ -283,15 +283,15 @@ public enum StasisLogExporterError: LocalizedError, Equatable {
 
 @MainActor
 public enum StasisLogExporter {
-    private static let dateFormatter: DateFormatter = {
+    private nonisolated static func formattedExportTimestamp(from date: Date) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
+        return formatter.string(from: date)
+    }
 
     /// Gathers diagnostic system info and OSLogStore entries before export.
-    private static func generateDiagnosticDump(in directory: URL) {
+    private nonisolated static func generateDiagnosticDump(in directory: URL) {
         let diagURL = directory.appendingPathComponent("stasis-diagnostics.log")
         var lines: [String] = []
 
@@ -306,16 +306,17 @@ public enum StasisLogExporter {
         lines.append("")
 
         // Collect unified OSLog entries if possible
-        if let store = try? OSLogStore(scope: .currentProcessIdentifier),
-           let position = try? store.position(timeIntervalSinceLatestBoot: 0),
-           let entries = try? store.getEntries(at: position) {
-            lines.append("=== Recent Main App Unified Logs ===")
-            for entry in entries {
-                if let logEntry = entry as? OSLogEntryLog {
-                    lines.append("[\(logEntry.date)] [\(logEntry.category)] \(logEntry.composedMessage)")
+        if let store = try? OSLogStore(scope: .currentProcessIdentifier) {
+            let position = store.position(timeIntervalSinceLatestBoot: 0)
+            if let entries = try? store.getEntries(at: position) {
+                lines.append("=== Recent Main App Unified Logs ===")
+                for entry in entries {
+                    if let logEntry = entry as? OSLogEntryLog {
+                        lines.append("[\(logEntry.date)] [\(logEntry.category)] \(logEntry.composedMessage)")
+                    }
                 }
+                lines.append("")
             }
-            lines.append("")
         }
 
         let content = lines.joined(separator: "\n")
@@ -330,58 +331,97 @@ public enum StasisLogExporter {
     ) async throws -> URL {
         StasisLogger.flush()
 
-        let fileManager = FileManager.default
-        if !fileManager.fileExists(atPath: directory.path) {
-            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let zipProcess = LockedProcessBox()
+        return try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                let fileManager = FileManager.default
+                if !fileManager.fileExists(atPath: directory.path) {
+                    try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                }
+
+                // Include helper daemon logs if available
+                let helperTmpLog = URL(fileURLWithPath: "/tmp/stasis-charging-helper.log")
+                let destHelperLog = directory.appendingPathComponent("stasis-charging-helper.log")
+                if fileManager.fileExists(atPath: helperTmpLog.path) {
+                    try? fileManager.removeItem(at: destHelperLog)
+                    try? fileManager.copyItem(at: helperTmpLog, to: destHelperLog)
+                }
+
+                // Generate up-to-date diagnostic dump
+                generateDiagnosticDump(in: directory)
+
+                try Task.checkCancellation()
+
+                let contents = try fileManager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: nil,
+                    options: [.skipsHiddenFiles]
+                )
+
+                let logFiles = contents.filter { url in
+                    let name = url.lastPathComponent
+                    return name.hasPrefix("stasis") && name.hasSuffix(".log")
+                }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+                guard !logFiles.isEmpty else {
+                    throw StasisLogExporterError.noLogFilesFound
+                }
+
+                let dateString = formattedExportTimestamp(from: date)
+                let archiveName = "Stasis-Logs-\(dateString).zip"
+                let archiveURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(archiveName)
+
+                if fileManager.fileExists(atPath: archiveURL.path) {
+                    try? fileManager.removeItem(at: archiveURL)
+                }
+
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                process.arguments = ["-q", "-j", archiveURL.path] + logFiles.map(\.path)
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+
+                guard zipProcess.attach(process) else {
+                    throw CancellationError()
+                }
+                try process.run()
+                process.waitUntilExit()
+
+                try Task.checkCancellation()
+
+                guard process.terminationStatus == 0 else {
+                    throw StasisLogExporterError.exportFailed("zip process exited with code \(process.terminationStatus)")
+                }
+
+                return archiveURL
+            }.value
+        } onCancel: {
+            zipProcess.terminate()
+        }
+    }
+
+    private nonisolated final class LockedProcessBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+
+        func attach(_ process: Process) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !cancelled else { return false }
+            self.process = process
+            return true
         }
 
-        // Include helper daemon logs if available
-        let helperTmpLog = URL(fileURLWithPath: "/tmp/stasis-charging-helper.log")
-        let destHelperLog = directory.appendingPathComponent("stasis-charging-helper.log")
-        if fileManager.fileExists(atPath: helperTmpLog.path) {
-            try? fileManager.removeItem(at: destHelperLog)
-            try? fileManager.copyItem(at: helperTmpLog, to: destHelperLog)
-        }
-
-        // Generate up-to-date diagnostic dump
-        generateDiagnosticDump(in: directory)
-
-        let contents = try fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )
-
-        let logFiles = contents.filter { url in
-            let name = url.lastPathComponent
-            return name.hasPrefix("stasis") && name.hasSuffix(".log")
-        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-
-        guard !logFiles.isEmpty else {
-            throw StasisLogExporterError.noLogFilesFound
-        }
-
-        let dateString = dateFormatter.string(from: date)
-        let archiveName = "Stasis-Logs-\(dateString).zip"
-        let archiveURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(archiveName)
-
-        if fileManager.fileExists(atPath: archiveURL.path) {
-            try? fileManager.removeItem(at: archiveURL)
-        }
-
-        try await Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-            process.arguments = ["-q", "-j", archiveURL.path] + logFiles.map(\.path)
-            try process.run()
-            process.waitUntilExit()
-
-            guard process.terminationStatus == 0 else {
-                throw StasisLogExporterError.exportFailed("zip process exited with code \(process.terminationStatus)")
+        func terminate() {
+            lock.lock()
+            cancelled = true
+            let running = process
+            lock.unlock()
+            if let running, running.isRunning {
+                running.terminate()
             }
-        }.value
-
-        return archiveURL
+        }
     }
 
     /// Reveals the Stasis logs folder in Finder.

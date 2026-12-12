@@ -31,13 +31,15 @@ final class ChargingHelper: NSObject, ChargingHelperProtocol, @unchecked Sendabl
     }
 
     func getCapabilities(reply: @escaping @Sendable (Bool, Bool, Bool, Bool, Bool) -> Void) {
-        let powerUIAvailable = (try? PowerUIChargeBackend()) != nil
-        // chargingControl is true if we can stop charging — either via legacy inhibit OR native CHLT (macOS 27+)
-        let chargingControl = battery.capabilities.inhibitChargeControl || battery.capabilities.nativeChargeLimitControl || powerUIAvailable
-        let adapterControl = battery.capabilities.forceDischargeControl
-        let hasMagSafe = adapter.capabilities.magSafeControl
-        let magsafeLEDControl = adapter.capabilities.magSafeControl
-        reply(chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, powerUIAvailable)
+        Task { @MainActor in
+            let powerUIAvailable = ChargingPowerState.nativeMode || ((try? PowerUIChargeBackend()) != nil)
+            // chargingControl is true if we can stop charging — either via legacy inhibit OR native CHLT (macOS 27+)
+            let chargingControl = battery.capabilities.inhibitChargeControl || battery.capabilities.nativeChargeLimitControl || powerUIAvailable
+            let adapterControl = battery.capabilities.forceDischargeControl
+            let hasMagSafe = adapter.capabilities.magSafeControl
+            let magsafeLEDControl = adapter.capabilities.magSafeControl
+            reply(chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, powerUIAvailable)
+        }
     }
 
     func setSettings(settings: [String: NSObject & Sendable], reply: @escaping @Sendable (Bool, String?) -> Void) {
@@ -118,16 +120,55 @@ final class ChargingHelper: NSObject, ChargingHelperProtocol, @unchecked Sendabl
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         process.arguments = ["-a", "lowpowermode", enabled ? "1" : "0"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let stateLock = NSLock()
+        final class ReplyState: @unchecked Sendable {
+            var completed = false
+            var timeoutItem: DispatchWorkItem?
+        }
+        let state = ReplyState()
+
+        @Sendable func finish(_ success: Bool, _ error: String?) {
+            stateLock.lock()
+            guard !state.completed else {
+                stateLock.unlock()
+                return
+            }
+            state.completed = true
+            let item = state.timeoutItem
+            state.timeoutItem = nil
+            stateLock.unlock()
+
+            item?.cancel()
+            reply(success, error)
+        }
+
+        process.terminationHandler = { finishedProcess in
+            if finishedProcess.terminationStatus == 0 {
+                finish(true, nil)
+            } else {
+                finish(false, "pmset failed with status \(finishedProcess.terminationStatus)")
+            }
+        }
+
+        let timeout = DispatchWorkItem {
+            if process.isRunning {
+                process.terminate()
+            }
+            finish(false, "pmset timed out")
+        }
+        stateLock.lock()
+        state.timeoutItem = timeout
+        stateLock.unlock()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeout)
+
         do {
             try process.run()
-            process.waitUntilExit()
-            if process.terminationStatus == 0 {
-                reply(true, nil)
-            } else {
-                reply(false, "pmset failed with status \(process.terminationStatus)")
-            }
         } catch {
-            reply(false, error.localizedDescription)
+            process.terminationHandler = nil
+            finish(false, error.localizedDescription)
         }
     }
 }
