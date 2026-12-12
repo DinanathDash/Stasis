@@ -5,6 +5,26 @@
         <description>Most recent changes for Stasis.</description>
         <language>en</language>
         <item>
+            <title>0.25.0</title>
+            <pubDate>Sat, 12 Dec 2026 06:27:49 +0000</pubDate>
+            <sparkle:version>82</sparkle:version>
+            <sparkle:shortVersionString>0.25.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.8</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h3>Features &amp; Core Capabilities</h3>
+<ul>
+<li><strong>Menu Bar Charging Controls:</strong> Added a <strong>Manage charging</strong> toggle directly to the menu bar dropdown with Notch HUD feedback, and added a <strong>Show battery icon</strong> option in General settings to display percentage-only or the battery graphic while keeping the menu bar item visible (#51).</li>
+</ul>
+<h3>Bug Fixes &amp; Refinements</h3>
+<ul>
+<li><strong>Sailing Mode Latch:</strong> Fixed an issue where Sailing Mode paused charging as soon as the battery entered <code>[threshold, limit)</code> instead of charging up to the configured limit first, restoring charge-to-limit-then-float behavior across both legacy SMC inhibit and PowerUI paths (#55).</li>
+<li><strong>Concurrency &amp; Stability:</strong> Hardened task cancellation, XPC continuation and active-connection lifecycle handling, IOKit and Mach notification cleanup, PowerUI retain-count safety, and integer clamping across the app and charging helper.</li>
+<li><strong>Localization:</strong> Added missing translations and sorted string catalog keys alphabetically in <code>Localizable.xcstrings</code>.</li>
+</ul>
+
+]]></description>
+            <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.25.0/Stasis.dmg" length="4642869" type="application/octet-stream" sparkle:edSignature="YLdMOBvmNsLhuWPP7R5jYy9wLw5uPhrZIrQ7WwFZcJWR7aADYGF3FRszAR7Hwt1O9wdW0M/3gZ/WXdrhN2qcDw=="/>
+        </item>
+        <item>
             <title>0.24.0</title>
             <pubDate>Thu, 22 Oct 2026 17:15:32 +0000</pubDate>
             <sparkle:version>81</sparkle:version>
@@ -42,26 +62,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.23.1/Stasis.dmg" length="4589618" type="application/octet-stream" sparkle:edSignature="5nqloGy7i5VALtHi4yrZOl7CCt4xdEgM/EyfiD3U6/QW/PyCM0GcAwcOpTbnfS1DTCK5CxK17HnNx3jv/3SkAg=="/>
-        </item>
-        <item>
-            <title>0.23.0</title>
-            <pubDate>Tue, 22 Sep 2026 08:51:50 +0000</pubDate>
-            <sparkle:version>77</sparkle:version>
-            <sparkle:shortVersionString>0.23.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.8</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>Features &amp; Core Capabilities</h3>
-<ul>
-<li><strong>Discharge Fallback:</strong> Added support for discharge-only fallback capabilities and migrated helper uninstallation to async/await.</li>
-<li><strong>macOS 27 Analysis:</strong> Added macOS 27 beta issue analysis tools, baselines, and reproduction scripts.</li>
-</ul>
-<h3>Bug Fixes &amp; Refinements</h3>
-<ul>
-<li><strong>Charging Stability:</strong> Added write retry logic for PowerUI limits, prevented startup race conditions, and refined discharge ceiling handling.</li>
-<li><strong>Charging Optimization:</strong> Optimized charging limit calculations and native power state logic to prevent battery discharge, and streamlined charging state evaluations by removing deadband logic.</li>
-</ul>
-
-]]></description>
-            <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.23.0/Stasis.dmg" length="4588205" type="application/octet-stream" sparkle:edSignature="8jgx2U573fC8qfeVNp3L8jly9hKX+k4xQ4eGtnaqJOF7yKIRVL+3EwzlAa22pYxCgIBQvJZU8j7zLgdOTI/bBA=="/>
         </item>
     </channel>
 </rss>

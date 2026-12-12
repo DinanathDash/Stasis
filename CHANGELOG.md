@@ -6,6 +6,12 @@ All notable changes to Stasis are documented here.
 
 ## Unreleased
 
+- No unreleased changes yet.
+
+---
+
+## 0.25.0 - 2026-12-12
+
 ### Features & Core Capabilities
 - **Menu Bar Charging Controls:** Added a **Manage charging** toggle directly to the menu bar dropdown with Notch HUD feedback, and added a **Show battery icon** option in General settings to display percentage-only or the battery graphic while keeping the menu bar item visible (#51).
 
