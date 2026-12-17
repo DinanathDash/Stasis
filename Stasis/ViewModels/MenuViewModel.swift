@@ -87,10 +87,6 @@ class MenuViewModel {
     private var currentTrendMinutes: Int?
     private var stableOutputPorts: [OutputPortPower] = []
     private var outputPortsHoldUntil: Date = .distantPast
-
-    private var lastAdapterConnected: Bool = false
-    private var isChargingHoldUntil: Date = .distantPast
-    private var stableIsCharging: Bool = false
     private var lastEnergyCalculationTime: Date?
     private var sessionEnergyAccumulatedWh: Double = 0
     private var disconnectTime: Date?
@@ -240,26 +236,9 @@ class MenuViewModel {
         from metrics: BatteryMetrics,
         adapter: AdapterMetrics
     ) {
-        var safeMetrics = metrics
+        let safeMetrics = metrics
         let now = Date()
-
-        // Rely on SMC battery power instead of IOKit's lagging flag to determine true charging state.
-        let physicallyCharging = metrics.batteryPower > 0.05
-
         let logicallyPluggedIn = safeMetrics.externalConnected
-
-        if logicallyPluggedIn && !lastAdapterConnected {
-            isChargingHoldUntil = now.addingTimeInterval(5.0)
-            stableIsCharging = true
-        } else if physicallyCharging {
-            isChargingHoldUntil = now.addingTimeInterval(2.0)
-            stableIsCharging = true
-        } else if now >= isChargingHoldUntil {
-            stableIsCharging = false
-        }
-
-        lastAdapterConnected = logicallyPluggedIn
-        safeMetrics.isCharging = stableIsCharging
 
         let useHardware = Defaults[.useHardwarePercentage]
         let percentage =
@@ -519,7 +498,7 @@ class MenuViewModel {
     ) -> PowerSource {
         guard battery.externalConnected else { return .battery }
 
-        if battery.batteryPower >= 0 {
+        if battery.batteryPower >= -0.5 {
             return .acAdapter
         } else {
             return .both

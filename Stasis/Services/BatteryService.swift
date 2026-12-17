@@ -17,14 +17,159 @@ enum XPCError: LocalizedError {
     }
 }
 
-@MainActor
-@Observable
-class BatteryService {
-    private enum ChargingTransitionCandidate {
+nonisolated struct ChargingStateStabilizer {
+    private enum TransitionCandidate {
         case charging
         case notCharging
     }
 
+    let powerThresholdWatts: Double
+    let confirmationSamples: Int
+
+    private(set) var isCharging: Bool = false
+    private var hasSMCSample: Bool = false
+    private var latestBatteryPower: Double = 0
+    private var lastIOKitIsCharging: Bool = false
+    private var candidate: TransitionCandidate?
+    private var candidateCount: Int = 0
+
+    init(
+        powerThresholdWatts: Double = 0.8,
+        confirmationSamples: Int = 2
+    ) {
+        self.powerThresholdWatts = powerThresholdWatts
+        self.confirmationSamples = max(1, confirmationSamples)
+    }
+
+    mutating func updateFromIOKit(
+        externalConnected: Bool,
+        ioKitIsCharging: Bool
+    ) -> (isCharging: Bool, shouldPollSMC: Bool) {
+        guard externalConnected else {
+            resetDisconnected()
+            return (false, false)
+        }
+
+        let risingEdge = ioKitIsCharging && !lastIOKitIsCharging
+        let fallingEdge = !ioKitIsCharging && lastIOKitIsCharging
+        lastIOKitIsCharging = ioKitIsCharging
+
+        guard hasSMCSample else {
+            isCharging = ioKitIsCharging
+            return (isCharging, false)
+        }
+
+        if isCharging && !ioKitIsCharging {
+            if latestBatteryPower <= powerThresholdWatts {
+                isCharging = false
+                clearCandidate()
+            } else if fallingEdge {
+                // SMC sample may be stale from before charging stopped; refresh immediately.
+                return (isCharging, true)
+            }
+        } else if !isCharging && risingEdge && latestBatteryPower >= -powerThresholdWatts {
+            isCharging = true
+            clearCandidate()
+            return (true, true)
+        }
+
+        return (isCharging, false)
+    }
+
+    mutating func updateFromSMC(
+        externalConnected: Bool,
+        batteryPower: Double,
+        ioKitIsCharging: Bool
+    ) -> (isCharging: Bool, needsFollowUpPoll: Bool) {
+        let hadSMCSample = hasSMCSample
+        let risingEdge = ioKitIsCharging && !lastIOKitIsCharging
+        hasSMCSample = true
+        latestBatteryPower = batteryPower
+        lastIOKitIsCharging = ioKitIsCharging
+
+        guard externalConnected else {
+            resetDisconnected()
+            return (false, false)
+        }
+
+        if batteryPower > powerThresholdWatts {
+            if isCharging {
+                clearCandidate()
+                return (true, false)
+            }
+            if ioKitIsCharging {
+                isCharging = true
+                clearCandidate()
+                return (true, false)
+            }
+            if recordCandidate(.charging) {
+                isCharging = true
+                return (true, false)
+            }
+            return (false, true)
+        }
+
+        if batteryPower < -powerThresholdWatts {
+            if !isCharging {
+                clearCandidate()
+                return (false, false)
+            }
+            if !ioKitIsCharging {
+                isCharging = false
+                clearCandidate()
+                return (false, false)
+            }
+            if recordCandidate(.notCharging) {
+                isCharging = false
+                return (false, false)
+            }
+            return (true, true)
+        }
+
+        clearCandidate()
+        // When charging stops and adapter carries system load, battery power settles near 0W
+        // without going below -powerThresholdWatts; clear isCharging once IOKit agrees.
+        if isCharging && !ioKitIsCharging {
+            isCharging = false
+        } else if !isCharging && ioKitIsCharging && (!hadSMCSample || (risingEdge && batteryPower >= 0)) {
+            isCharging = true
+        }
+        return (isCharging, false)
+    }
+
+    private mutating func recordCandidate(_ nextCandidate: TransitionCandidate) -> Bool {
+        if candidate == nextCandidate {
+            candidateCount += 1
+        } else {
+            candidate = nextCandidate
+            candidateCount = 1
+        }
+
+        guard candidateCount >= confirmationSamples else {
+            return false
+        }
+
+        clearCandidate()
+        return true
+    }
+
+    private mutating func clearCandidate() {
+        candidate = nil
+        candidateCount = 0
+    }
+
+    private mutating func resetDisconnected() {
+        isCharging = false
+        hasSMCSample = false
+        latestBatteryPower = 0
+        lastIOKitIsCharging = false
+        clearCandidate()
+    }
+}
+
+@MainActor
+@Observable
+class BatteryService {
     var metrics = BatteryMetrics()
     var adapterMetrics = AdapterMetrics()
     private(set) var controlState = BatteryControlState()
@@ -44,11 +189,13 @@ class BatteryService {
     @ObservationIgnored private nonisolated(unsafe) var smcPollTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var backgroundPollTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var delayedPollTask: Task<Void, Never>?
-    private var chargingTransitionCandidate: ChargingTransitionCandidate?
-    private var chargingTransitionCandidateCount: Int = 0
-
-    private let chargingPowerEpsilonWatts: Double = 0.8
-    private let transitionConfirmationSamples: Int = 2
+    @ObservationIgnored private nonisolated(unsafe) var confirmationPollTask: Task<Void, Never>?
+    private var chargingStateStabilizer = ChargingStateStabilizer(
+        powerThresholdWatts: 0.8,
+        confirmationSamples: 2
+    )
+    private var latestIOKitIsCharging: Bool = false
+    private var isSMCPollInFlight: Bool = false
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
 
@@ -119,13 +266,23 @@ class BatteryService {
 
     private func startBackgroundPolling() {
         backgroundPollTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            if self.smcPollTask == nil {
+                await self.pollSMCOnce()
+            }
+
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .seconds(10))
                 } catch {
                     break
                 }
-                guard let self, !Task.isCancelled else { break }
+                guard !Task.isCancelled else { break }
                 if self.smcPollTask == nil {
                     await self.pollSMCOnce()
                 }
@@ -140,6 +297,8 @@ class BatteryService {
         }
 
         logger.info("Enabling fast SMC polling")
+        confirmationPollTask?.cancel()
+        confirmationPollTask = nil
 
         smcPollTask = Task { [weak self] in
             await self?.pollSMCOnce()
@@ -168,6 +327,22 @@ class BatteryService {
         delayedPollTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await self?.pollSMCOnce()
+        }
+    }
+
+    private func scheduleConfirmationPoll(delay: Duration) {
+        confirmationPollTask?.cancel()
+        confirmationPollTask = Task { [weak self] in
+            defer { self?.confirmationPollTask = nil }
+            do {
+                if delay > .zero {
+                    try await Task.sleep(for: delay)
+                }
             } catch {
                 return
             }
@@ -244,6 +419,10 @@ class BatteryService {
     }
 
     private func pollSMCOnce() async {
+        guard !isSMCPollInFlight else { return }
+        isSMCPollInFlight = true
+        defer { isSMCPollInFlight = false }
+
         async let batteryData = fetchSMCBatteryData()
         async let adapterData = fetchSMCAdapterData()
 
@@ -262,17 +441,12 @@ class BatteryService {
         updatedAdapter.adapterCurrent = adapterReading.adapterCurrent
         updatedAdapter.adapterPower = adapterReading.adapterPower
 
-        // SMC reports faster than IOKit can update. Refine isCharging
-        // with hysteresis around 0W to avoid near-zero state flapping.
-        if updatedAdapter.adapterConnected {
-            updatedBattery.isCharging = stabilizedChargingState(
-                current: updatedBattery.isCharging,
-                batteryPower: batteryReading.batteryPower
-            )
-        } else {
-            chargingTransitionCandidate = nil
-            chargingTransitionCandidateCount = 0
-        }
+        let stabilization = chargingStateStabilizer.updateFromSMC(
+            externalConnected: updatedBattery.externalConnected,
+            batteryPower: batteryReading.batteryPower,
+            ioKitIsCharging: latestIOKitIsCharging
+        )
+        updatedBattery.isCharging = stabilization.isCharging
 
         if updatedBattery != metrics {
             metrics = updatedBattery
@@ -281,19 +455,29 @@ class BatteryService {
             adapterMetrics = updatedAdapter
         }
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+
+        if stabilization.needsFollowUpPoll, smcPollTask == nil {
+            scheduleConfirmationPoll(delay: .seconds(1))
+        }
     }
 
     private func handleIOKitUpdate(_ newBatteryMetrics: BatteryMetrics, adapterUpdate: AdapterMetrics) {
+        latestIOKitIsCharging = newBatteryMetrics.isCharging
+
+        let connectionChanged =
+            newBatteryMetrics.externalConnected != metrics.externalConnected ||
+            adapterUpdate.adapterConnected != adapterMetrics.adapterConnected
 
         var updatedBattery = newBatteryMetrics
         updatedBattery.batteryVoltage = metrics.batteryVoltage
         updatedBattery.batteryCurrent = metrics.batteryCurrent
         updatedBattery.batteryPower = metrics.batteryPower
 
-        if !adapterUpdate.adapterConnected {
-            chargingTransitionCandidate = nil
-            chargingTransitionCandidateCount = 0
-        }
+        let stabilization = chargingStateStabilizer.updateFromIOKit(
+            externalConnected: updatedBattery.externalConnected,
+            ioKitIsCharging: newBatteryMetrics.isCharging
+        )
+        updatedBattery.isCharging = stabilization.isCharging
 
         if updatedBattery != metrics {
             metrics = updatedBattery
@@ -309,40 +493,14 @@ class BatteryService {
         }
 
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
-    }
 
-    private func stabilizedChargingState(current: Bool, batteryPower: Double) -> Bool {
-        if batteryPower > chargingPowerEpsilonWatts {
-            return confirmChargingTransition(to: .charging, fallback: current)
+        if smcPollTask == nil {
+            if stabilization.shouldPollSMC {
+                scheduleConfirmationPoll(delay: .zero)
+            } else if connectionChanged {
+                scheduleConfirmationPoll(delay: .milliseconds(500))
+            }
         }
-
-        if batteryPower < -chargingPowerEpsilonWatts {
-            return confirmChargingTransition(to: .notCharging, fallback: current)
-        }
-
-        chargingTransitionCandidate = nil
-        chargingTransitionCandidateCount = 0
-        return current
-    }
-
-    private func confirmChargingTransition(
-        to candidate: ChargingTransitionCandidate,
-        fallback current: Bool
-    ) -> Bool {
-        if chargingTransitionCandidate == candidate {
-            chargingTransitionCandidateCount += 1
-        } else {
-            chargingTransitionCandidate = candidate
-            chargingTransitionCandidateCount = 1
-        }
-
-        guard chargingTransitionCandidateCount >= transitionConfirmationSamples else {
-            return current
-        }
-
-        chargingTransitionCandidate = nil
-        chargingTransitionCandidateCount = 0
-        return candidate == .charging
     }
 
     private func updateControlState(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
@@ -535,6 +693,8 @@ class BatteryService {
         backgroundPollTask = nil
         delayedPollTask?.cancel()
         delayedPollTask = nil
+        confirmationPollTask?.cancel()
+        confirmationPollTask = nil
         ioKitService.stop()
         xpcManager.disconnect()
     }
@@ -544,5 +704,6 @@ class BatteryService {
         smcPollTask?.cancel()
         backgroundPollTask?.cancel()
         delayedPollTask?.cancel()
+        confirmationPollTask?.cancel()
     }
 }
