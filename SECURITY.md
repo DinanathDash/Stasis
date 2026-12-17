@@ -10,8 +10,8 @@ We provide security updates and fixes for the latest release of Stasis.
 
 | Version | Supported |
 | :--- | :--- |
-| **0.25.x (Latest)** | :white_check_mark: Yes |
-| < 0.25.0 | :x: No |
+| **0.26.x (Latest)** | :white_check_mark: Yes |
+| < 0.26.0 | :x: No |
 
 ---
 

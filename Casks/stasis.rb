@@ -1,6 +1,6 @@
 cask "stasis" do
-  version "0.25.0"
-  sha256 "167cf39c868f8b185ff7ebd99300c07a93b8b62c7f6178782ac140cc233d685f"
+  version "0.26.0"
+  sha256 "0d94b7fb18388a2e59245f141b99505b8fd357e526d3f3e501fa72d85947e9ec"
 
   url "https://github.com/DinanathDash/Stasis/releases/download/v#{version}/Stasis.dmg"
   name "Stasis"

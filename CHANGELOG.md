@@ -6,6 +6,12 @@ All notable changes to Stasis are documented here.
 
 ## Unreleased
 
+- No unreleased changes yet.
+
+---
+
+## 0.26.0 - 2026-12-17
+
 ### Features & Core Capabilities
 - **Settings Redesign & Topic Search:** Redesigned the Settings sidebar with custom Icon Composer assets (`sync_icons.sh`), added multi-token localized topic search with jump-to-section scrolling and navigation history, and reorganized settings panes across all 18 localizations.
 

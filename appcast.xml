@@ -5,6 +5,26 @@
         <description>Most recent changes for Stasis.</description>
         <language>en</language>
         <item>
+            <title>0.26.0</title>
+            <pubDate>Thu, 17 Dec 2026 14:39:32 +0000</pubDate>
+            <sparkle:version>83</sparkle:version>
+            <sparkle:shortVersionString>0.26.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.8</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h3>Features &amp; Core Capabilities</h3>
+<ul>
+<li><strong>Settings Redesign &amp; Topic Search:</strong> Redesigned the Settings sidebar with custom Icon Composer assets (<code>sync_icons.sh</code>), added multi-token localized topic search with jump-to-section scrolling and navigation history, and reorganized settings panes across all 18 localizations.</li>
+</ul>
+<h3>Bug Fixes &amp; Refinements</h3>
+<ul>
+<li><strong>Charging State Stabilization:</strong> Stabilized charging state transitions with hysteresis to prevent Notch HUD flapping around charge limits (#59).</li>
+<li><strong>Concurrency, Timeouts &amp; Shutdown:</strong> Offloaded IOKit/USB monitoring and <code>SMAppService</code> upgrades off the main thread, added bounded timeouts and atomic cancellation gates across XPC calls and subprocesses, fixed calibration/override transition races, and ensured clean daemon and app termination.</li>
+<li><strong>Memory &amp; Resource Optimization:</strong> Broke observation retain cycles, suspended idle HUD/calibration/energy loops, switched loggers to persistent file handles with bounded OSLog diagnostic scans, cached Settings search indexes and Notch HUD text sizing, and released closed Settings windows.</li>
+</ul>
+
+]]></description>
+            <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.26.0/Stasis.dmg" length="5282953" type="application/octet-stream" sparkle:edSignature="/Ju9y8R4miSk3TZ9BWZ6zdu6AqCGEKbpW7Uy8xR1RX5wVL5ft72pe27HGflKm6Dp6VTUdya9XE1jTY6dln9vBg=="/>
+        </item>
+        <item>
             <title>0.25.0</title>
             <pubDate>Sat, 12 Dec 2026 06:27:49 +0000</pubDate>
             <sparkle:version>82</sparkle:version>
@@ -44,24 +64,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.24.0/Stasis.dmg" length="4613555" type="application/octet-stream" sparkle:edSignature="MRYofcctk4XSYPiGYSh6rOUuoh+80VqNQ676ph3uX2x+dGwWIkwBVxPYFAPiZrFxwT7y6r0ktaj8yT0LXWR5Dg=="/>
-        </item>
-        <item>
-            <title>0.23.1</title>
-            <pubDate>Wed, 23 Sep 2026 07:04:35 +0000</pubDate>
-            <sparkle:version>78</sparkle:version>
-            <sparkle:shortVersionString>0.23.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.8</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>Features &amp; Core Capabilities</h3>
-<ul>
-<li><strong>Heat Protection:</strong> Re-enabled Heat Protection for macOS 27 natively via <code>PowerUI</code> charge limits now that temperature data is correctly retrieved.</li>
-</ul>
-<h3>Bug Fixes &amp; Refinements</h3>
-<ul>
-<li><strong>Battery Temperature:</strong> Resolved an issue where battery temperature displayed as 0°C on Apple Silicon and macOS 27 by retrieving sensor data through SMC fallback instead of the deprecated IOKit property.</li>
-</ul>
-
-]]></description>
-            <enclosure url="https://github.com/DinanathDash/Stasis/releases/download/v0.23.1/Stasis.dmg" length="4589618" type="application/octet-stream" sparkle:edSignature="5nqloGy7i5VALtHi4yrZOl7CCt4xdEgM/EyfiD3U6/QW/PyCM0GcAwcOpTbnfS1DTCK5CxK17HnNx3jv/3SkAg=="/>
         </item>
     </channel>
 </rss>
