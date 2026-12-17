@@ -31,11 +31,13 @@ struct ChargingSettingsView: View {
     @State private var helperManager = ChargingHelperManager.shared
 
     private let capabilities: DeviceCapabilities
+    private let scrollRequest: SettingsScrollRequest?
 
     private let logger = StasisLog(category: "ChargingSettingsView")
 
-    init(capabilities: DeviceCapabilities) {
+    init(capabilities: DeviceCapabilities, scrollRequest: SettingsScrollRequest? = nil) {
         self.capabilities = capabilities
+        self.scrollRequest = scrollRequest
     }
 
     private var hasChargingControl: Bool {
@@ -83,8 +85,9 @@ struct ChargingSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
+        ScrollViewReader { proxy in
+            Form {
+                Section {
                 Toggle(
                     "Manage charging",
                     isOn: Binding(
@@ -153,6 +156,7 @@ struct ChargingSettingsView: View {
                     )
                 }
             }
+            .id(SettingsSectionID.chargingManagement)
 
             if manageCharging {
                 Section {
@@ -174,6 +178,7 @@ struct ChargingSettingsView: View {
                         Text("Your Mac's firmware can't pause charging directly on this macOS version. Turn on Automatic Discharge, or your charge limit won't be enforced.")
                     }
                 }
+                .id(SettingsSectionID.chargingDischarge)
 
                 Section {
                     Toggle(
@@ -194,6 +199,7 @@ struct ChargingSettingsView: View {
                         .foregroundStyle(.secondary)
                     }
                 }
+                .id(SettingsSectionID.chargingSleepPrevention)
 
                 if capabilities.nativeMode && chargeLimit <= 80 {
                     Section {
@@ -207,6 +213,7 @@ struct ChargingSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .id(SettingsSectionID.chargingSailingMode)
                 } else {
                     Section {
                         Toggle("Enable sailing mode", isOn: $sailingMode)
@@ -261,6 +268,7 @@ struct ChargingSettingsView: View {
                             )
                         }
                     }
+                    .id(SettingsSectionID.chargingSailingMode)
                 }
 
                 Section {
@@ -306,6 +314,7 @@ struct ChargingSettingsView: View {
                         )
                     }
                 }
+                .id(SettingsSectionID.chargingHeatProtection)
 
                 if hasMagSafe {
                     Section {
@@ -371,6 +380,7 @@ struct ChargingSettingsView: View {
                             )
                         }
                     }
+                    .id(SettingsSectionID.chargingMagSafeLED)
                 }
 
                 if !capabilities.nativeMode {
@@ -444,13 +454,16 @@ struct ChargingSettingsView: View {
                             )
                         }
                     }
+                    .id(SettingsSectionID.chargingCalibration)
                 }
             }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, 4, for: .scrollContent)
+            .scrollEdgeEffectStyleSoftIfAvailable()
+            .settingsScrollSync(scrollRequest, using: proxy)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .contentMargins(.top, 4, for: .scrollContent)
-        .scrollEdgeEffectStyleSoftIfAvailable()
         .animation(.default, value: manageCharging)
         .animation(.default, value: sailingMode)
         .animation(.default, value: enableHeatProtectionMode)

@@ -17,14 +17,159 @@ enum XPCError: LocalizedError {
     }
 }
 
-@MainActor
-@Observable
-class BatteryService {
-    private enum ChargingTransitionCandidate {
+nonisolated struct ChargingStateStabilizer {
+    private enum TransitionCandidate {
         case charging
         case notCharging
     }
 
+    let powerThresholdWatts: Double
+    let confirmationSamples: Int
+
+    private(set) var isCharging: Bool = false
+    private var hasSMCSample: Bool = false
+    private var latestBatteryPower: Double = 0
+    private var lastIOKitIsCharging: Bool = false
+    private var candidate: TransitionCandidate?
+    private var candidateCount: Int = 0
+
+    init(
+        powerThresholdWatts: Double = 0.8,
+        confirmationSamples: Int = 2
+    ) {
+        self.powerThresholdWatts = powerThresholdWatts
+        self.confirmationSamples = max(1, confirmationSamples)
+    }
+
+    mutating func updateFromIOKit(
+        externalConnected: Bool,
+        ioKitIsCharging: Bool
+    ) -> (isCharging: Bool, shouldPollSMC: Bool) {
+        guard externalConnected else {
+            resetDisconnected()
+            return (false, false)
+        }
+
+        let risingEdge = ioKitIsCharging && !lastIOKitIsCharging
+        let fallingEdge = !ioKitIsCharging && lastIOKitIsCharging
+        lastIOKitIsCharging = ioKitIsCharging
+
+        guard hasSMCSample else {
+            isCharging = ioKitIsCharging
+            return (isCharging, false)
+        }
+
+        if isCharging && !ioKitIsCharging {
+            if latestBatteryPower <= powerThresholdWatts {
+                isCharging = false
+                clearCandidate()
+            } else if fallingEdge {
+                // SMC sample may be stale from before charging stopped; refresh immediately.
+                return (isCharging, true)
+            }
+        } else if !isCharging && risingEdge && latestBatteryPower >= -powerThresholdWatts {
+            isCharging = true
+            clearCandidate()
+            return (true, true)
+        }
+
+        return (isCharging, false)
+    }
+
+    mutating func updateFromSMC(
+        externalConnected: Bool,
+        batteryPower: Double,
+        ioKitIsCharging: Bool
+    ) -> (isCharging: Bool, needsFollowUpPoll: Bool) {
+        let hadSMCSample = hasSMCSample
+        let risingEdge = ioKitIsCharging && !lastIOKitIsCharging
+        hasSMCSample = true
+        latestBatteryPower = batteryPower
+        lastIOKitIsCharging = ioKitIsCharging
+
+        guard externalConnected else {
+            resetDisconnected()
+            return (false, false)
+        }
+
+        if batteryPower > powerThresholdWatts {
+            if isCharging {
+                clearCandidate()
+                return (true, false)
+            }
+            if ioKitIsCharging {
+                isCharging = true
+                clearCandidate()
+                return (true, false)
+            }
+            if recordCandidate(.charging) {
+                isCharging = true
+                return (true, false)
+            }
+            return (false, true)
+        }
+
+        if batteryPower < -powerThresholdWatts {
+            if !isCharging {
+                clearCandidate()
+                return (false, false)
+            }
+            if !ioKitIsCharging {
+                isCharging = false
+                clearCandidate()
+                return (false, false)
+            }
+            if recordCandidate(.notCharging) {
+                isCharging = false
+                return (false, false)
+            }
+            return (true, true)
+        }
+
+        clearCandidate()
+        // When charging stops and adapter carries system load, battery power settles near 0W
+        // without going below -powerThresholdWatts; clear isCharging once IOKit agrees.
+        if isCharging && !ioKitIsCharging {
+            isCharging = false
+        } else if !isCharging && ioKitIsCharging && (!hadSMCSample || (risingEdge && batteryPower >= 0)) {
+            isCharging = true
+        }
+        return (isCharging, false)
+    }
+
+    private mutating func recordCandidate(_ nextCandidate: TransitionCandidate) -> Bool {
+        if candidate == nextCandidate {
+            candidateCount += 1
+        } else {
+            candidate = nextCandidate
+            candidateCount = 1
+        }
+
+        guard candidateCount >= confirmationSamples else {
+            return false
+        }
+
+        clearCandidate()
+        return true
+    }
+
+    private mutating func clearCandidate() {
+        candidate = nil
+        candidateCount = 0
+    }
+
+    private mutating func resetDisconnected() {
+        isCharging = false
+        hasSMCSample = false
+        latestBatteryPower = 0
+        lastIOKitIsCharging = false
+        clearCandidate()
+    }
+}
+
+@MainActor
+@Observable
+class BatteryService {
     var metrics = BatteryMetrics()
     var adapterMetrics = AdapterMetrics()
     private(set) var controlState = BatteryControlState()
@@ -44,11 +189,13 @@ class BatteryService {
     @ObservationIgnored private nonisolated(unsafe) var smcPollTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var backgroundPollTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var delayedPollTask: Task<Void, Never>?
-    private var chargingTransitionCandidate: ChargingTransitionCandidate?
-    private var chargingTransitionCandidateCount: Int = 0
-
-    private let chargingPowerEpsilonWatts: Double = 0.8
-    private let transitionConfirmationSamples: Int = 2
+    @ObservationIgnored private nonisolated(unsafe) var confirmationPollTask: Task<Void, Never>?
+    private var chargingStateStabilizer = ChargingStateStabilizer(
+        powerThresholdWatts: 0.8,
+        confirmationSamples: 2
+    )
+    private var latestIOKitIsCharging: Bool = false
+    private var isSMCPollInFlight: Bool = false
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
 
@@ -62,44 +209,46 @@ class BatteryService {
 
     func loadCapabilities() async {
         let logger = self.logger
-        let capabilities: DeviceCapabilities = await withCheckedContinuation { continuation in
-            guard let helper = xpcManager.getHelper(errorHandler: { error in
-                logger.error("XPC error loading capabilities: \(error.localizedDescription)")
-                continuation.resume(
-                    returning: DeviceCapabilities(
-                        chargingControl: false,
-                        adapterControl: false,
-                        hasMagSafe: false,
-                        magsafeLEDControl: false
-                    )
-                )
-            }) else {
-                logger.warning("Helper unavailable for capability probe")
-                continuation.resume(
-                    returning: DeviceCapabilities(
-                        chargingControl: false,
-                        adapterControl: false,
-                        hasMagSafe: false,
-                        magsafeLEDControl: false
-                    )
-                )
-                return
-            }
+        let fallback = DeviceCapabilities(
+            chargingControl: false,
+            adapterControl: false,
+            hasMagSafe: false,
+            magsafeLEDControl: false
+        )
+        let gate = XPCValueGate<DeviceCapabilities>()
+        let capabilities: DeviceCapabilities = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(5), timeoutValue: fallback)
 
-            helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, nativeMode, dischargeOnlyFallback in
-                continuation.resume(
-                    returning: DeviceCapabilities(
-                        chargingControl: chargingControl,
-                        adapterControl: adapterControl,
-                        hasMagSafe: hasMagSafe,
-                        magsafeLEDControl: magsafeLEDControl,
-                        nativeMode: nativeMode,
-                        dischargeOnlyFallback: dischargeOnlyFallback
+                guard let helper = xpcManager.getHelper(errorHandler: { error in
+                    logger.error("XPC error loading capabilities: \(error.localizedDescription)")
+                    gate.finish(returning: fallback)
+                }) else {
+                    logger.warning("Helper unavailable for capability probe")
+                    gate.finish(returning: fallback)
+                    return
+                }
+
+                helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, nativeMode, dischargeOnlyFallback in
+                    gate.finish(
+                        returning: DeviceCapabilities(
+                            chargingControl: chargingControl,
+                            adapterControl: adapterControl,
+                            hasMagSafe: hasMagSafe,
+                            magsafeLEDControl: magsafeLEDControl,
+                            nativeMode: nativeMode,
+                            dischargeOnlyFallback: dischargeOnlyFallback
+                        )
                     )
-                )
+                }
             }
+        } onCancel: {
+            gate.finish(returning: fallback)
         }
 
+        if capabilities.chargingControl || capabilities.adapterControl || capabilities.hasMagSafe || capabilities.nativeMode {
+            xpcManager.markHealthy()
+        }
         deviceCapabilities = capabilities
         logger.info(
             "Capabilities loaded: charging=\(capabilities.chargingControl), adapter=\(capabilities.adapterControl), magSafe=\(capabilities.hasMagSafe)"
@@ -119,13 +268,23 @@ class BatteryService {
 
     private func startBackgroundPolling() {
         backgroundPollTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            if self.smcPollTask == nil {
+                await self.pollSMCOnce()
+            }
+
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .seconds(10))
                 } catch {
                     break
                 }
-                guard let self, !Task.isCancelled else { break }
+                guard !Task.isCancelled else { break }
                 if self.smcPollTask == nil {
                     await self.pollSMCOnce()
                 }
@@ -140,6 +299,9 @@ class BatteryService {
         }
 
         logger.info("Enabling fast SMC polling")
+        ioKitService.setFastRefresh(true)
+        confirmationPollTask?.cancel()
+        confirmationPollTask = nil
 
         smcPollTask = Task { [weak self] in
             await self?.pollSMCOnce()
@@ -176,6 +338,22 @@ class BatteryService {
         }
     }
 
+    private func scheduleConfirmationPoll(delay: Duration) {
+        confirmationPollTask?.cancel()
+        confirmationPollTask = Task { [weak self] in
+            defer { self?.confirmationPollTask = nil }
+            do {
+                if delay > .zero {
+                    try await Task.sleep(for: delay)
+                }
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await self?.pollSMCOnce()
+        }
+    }
+
     func disableFastPolling() {
         guard smcPollTask != nil else {
             logger.warning("Fast polling not enabled")
@@ -185,65 +363,84 @@ class BatteryService {
         logger.info("Disabling fast SMC polling")
         smcPollTask?.cancel()
         smcPollTask = nil
+        ioKitService.setFastRefresh(false)
     }
 
     private func fetchSMCBatteryData() async -> SMCBatteryReading? {
         let logger = self.logger
-        return await withCheckedContinuation { continuation in
-            guard let helper = xpcManager.getHelper(errorHandler: { error in
-                logger.error("XPC error during SMC battery poll: \(error.localizedDescription)")
-                continuation.resume(returning: nil)
-            }) else {
-                continuation.resume(returning: nil)
-                return
-            }
+        let gate = XPCValueGate<SMCBatteryReading?>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(4), timeoutValue: nil)
 
-            helper.readBatteryMetrics { batteryVoltage, batteryCurrent, batteryPower, errorMsg in
-                if let errorMsg = errorMsg {
-                    logger.error("SMC battery read failed in helper: \(errorMsg)")
-                    continuation.resume(returning: nil)
-                } else {
-                    continuation.resume(
-                        returning: SMCBatteryReading(
-                            batteryVoltage: batteryVoltage,
-                            batteryCurrent: batteryCurrent,
-                            batteryPower: batteryPower
+                guard let helper = xpcManager.getHelper(errorHandler: { error in
+                    logger.error("XPC error during SMC battery poll: \(error.localizedDescription)")
+                    gate.finish(returning: nil)
+                }) else {
+                    gate.finish(returning: nil)
+                    return
+                }
+
+                helper.readBatteryMetrics { batteryVoltage, batteryCurrent, batteryPower, errorMsg in
+                    if let errorMsg = errorMsg {
+                        logger.error("SMC battery read failed in helper: \(errorMsg)")
+                        gate.finish(returning: nil)
+                    } else {
+                        gate.finish(
+                            returning: SMCBatteryReading(
+                                batteryVoltage: batteryVoltage,
+                                batteryCurrent: batteryCurrent,
+                                batteryPower: batteryPower
+                            )
                         )
-                    )
+                    }
                 }
             }
+        } onCancel: {
+            gate.finish(returning: nil)
         }
     }
 
     private func fetchSMCAdapterData() async -> SMCAdapterReading? {
         let logger = self.logger
-        return await withCheckedContinuation { continuation in
-            guard let helper = xpcManager.getHelper(errorHandler: { error in
-                logger.error("XPC error during SMC adapter poll: \(error.localizedDescription)")
-                continuation.resume(returning: nil)
-            }) else {
-                continuation.resume(returning: nil)
-                return
-            }
+        let gate = XPCValueGate<SMCAdapterReading?>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(4), timeoutValue: nil)
 
-            helper.readAdapterMetrics { adapterVoltage, adapterCurrent, adapterPower, errorMsg in
-                if let errorMsg = errorMsg {
-                    logger.error("SMC adapter read failed in helper: \(errorMsg)")
-                    continuation.resume(returning: nil)
-                } else {
-                    continuation.resume(
-                        returning: SMCAdapterReading(
-                            adapterVoltage: adapterVoltage,
-                            adapterCurrent: adapterCurrent,
-                            adapterPower: adapterPower
+                guard let helper = xpcManager.getHelper(errorHandler: { error in
+                    logger.error("XPC error during SMC adapter poll: \(error.localizedDescription)")
+                    gate.finish(returning: nil)
+                }) else {
+                    gate.finish(returning: nil)
+                    return
+                }
+
+                helper.readAdapterMetrics { adapterVoltage, adapterCurrent, adapterPower, errorMsg in
+                    if let errorMsg = errorMsg {
+                        logger.error("SMC adapter read failed in helper: \(errorMsg)")
+                        gate.finish(returning: nil)
+                    } else {
+                        gate.finish(
+                            returning: SMCAdapterReading(
+                                adapterVoltage: adapterVoltage,
+                                adapterCurrent: adapterCurrent,
+                                adapterPower: adapterPower
+                            )
                         )
-                    )
+                    }
                 }
             }
+        } onCancel: {
+            gate.finish(returning: nil)
         }
     }
 
     private func pollSMCOnce() async {
+        guard !isSMCPollInFlight else { return }
+        isSMCPollInFlight = true
+        defer { isSMCPollInFlight = false }
+
         async let batteryData = fetchSMCBatteryData()
         async let adapterData = fetchSMCAdapterData()
 
@@ -251,6 +448,7 @@ class BatteryService {
             logger.error("No helper available for SMC battery polling")
             return
         }
+        xpcManager.markHealthy()
 
         var updatedBattery = metrics
         updatedBattery.batteryVoltage = batteryReading.batteryVoltage
@@ -262,17 +460,12 @@ class BatteryService {
         updatedAdapter.adapterCurrent = adapterReading.adapterCurrent
         updatedAdapter.adapterPower = adapterReading.adapterPower
 
-        // SMC reports faster than IOKit can update. Refine isCharging
-        // with hysteresis around 0W to avoid near-zero state flapping.
-        if updatedAdapter.adapterConnected {
-            updatedBattery.isCharging = stabilizedChargingState(
-                current: updatedBattery.isCharging,
-                batteryPower: batteryReading.batteryPower
-            )
-        } else {
-            chargingTransitionCandidate = nil
-            chargingTransitionCandidateCount = 0
-        }
+        let stabilization = chargingStateStabilizer.updateFromSMC(
+            externalConnected: updatedBattery.externalConnected,
+            batteryPower: batteryReading.batteryPower,
+            ioKitIsCharging: latestIOKitIsCharging
+        )
+        updatedBattery.isCharging = stabilization.isCharging
 
         if updatedBattery != metrics {
             metrics = updatedBattery
@@ -281,19 +474,29 @@ class BatteryService {
             adapterMetrics = updatedAdapter
         }
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+
+        if stabilization.needsFollowUpPoll, smcPollTask == nil {
+            scheduleConfirmationPoll(delay: .seconds(1))
+        }
     }
 
     private func handleIOKitUpdate(_ newBatteryMetrics: BatteryMetrics, adapterUpdate: AdapterMetrics) {
+        latestIOKitIsCharging = newBatteryMetrics.isCharging
+
+        let connectionChanged =
+            newBatteryMetrics.externalConnected != metrics.externalConnected ||
+            adapterUpdate.adapterConnected != adapterMetrics.adapterConnected
 
         var updatedBattery = newBatteryMetrics
         updatedBattery.batteryVoltage = metrics.batteryVoltage
         updatedBattery.batteryCurrent = metrics.batteryCurrent
         updatedBattery.batteryPower = metrics.batteryPower
 
-        if !adapterUpdate.adapterConnected {
-            chargingTransitionCandidate = nil
-            chargingTransitionCandidateCount = 0
-        }
+        let stabilization = chargingStateStabilizer.updateFromIOKit(
+            externalConnected: updatedBattery.externalConnected,
+            ioKitIsCharging: newBatteryMetrics.isCharging
+        )
+        updatedBattery.isCharging = stabilization.isCharging
 
         if updatedBattery != metrics {
             metrics = updatedBattery
@@ -309,40 +512,14 @@ class BatteryService {
         }
 
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
-    }
 
-    private func stabilizedChargingState(current: Bool, batteryPower: Double) -> Bool {
-        if batteryPower > chargingPowerEpsilonWatts {
-            return confirmChargingTransition(to: .charging, fallback: current)
+        if smcPollTask == nil {
+            if stabilization.shouldPollSMC {
+                scheduleConfirmationPoll(delay: .zero)
+            } else if connectionChanged {
+                scheduleConfirmationPoll(delay: .milliseconds(500))
+            }
         }
-
-        if batteryPower < -chargingPowerEpsilonWatts {
-            return confirmChargingTransition(to: .notCharging, fallback: current)
-        }
-
-        chargingTransitionCandidate = nil
-        chargingTransitionCandidateCount = 0
-        return current
-    }
-
-    private func confirmChargingTransition(
-        to candidate: ChargingTransitionCandidate,
-        fallback current: Bool
-    ) -> Bool {
-        if chargingTransitionCandidate == candidate {
-            chargingTransitionCandidateCount += 1
-        } else {
-            chargingTransitionCandidate = candidate
-            chargingTransitionCandidateCount = 1
-        }
-
-        guard chargingTransitionCandidateCount >= transitionConfirmationSamples else {
-            return current
-        }
-
-        chargingTransitionCandidate = nil
-        chargingTransitionCandidateCount = 0
-        return candidate == .charging
     }
 
     private func updateControlState(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
@@ -357,171 +534,79 @@ class BatteryService {
         }
     }
 
-    func setSettings(settings: [String: NSObject & Sendable]) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
+    private func performChargingHelperCommand(
+        _ invoke: (ChargingHelperProtocol, @escaping @Sendable (Bool, String?) -> Void) -> Void
+    ) async throws {
+        let gate = XPCCommandGate()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(8))
 
-            helper.setSettings(settings: settings) { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
+                guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
+                    gate.finish(throwing: XPCError.commandFailed(error.localizedDescription))
+                }) else {
+                    gate.finish(throwing: XPCError.helperUnavailable)
+                    return
+                }
+
+                invoke(helper) { success, errorMessage in
+                    if success {
+                        gate.finish()
+                    } else {
+                        gate.finish(throwing: XPCError.commandFailed(errorMessage ?? "Unknown error"))
+                    }
                 }
             }
+        } onCancel: {
+            gate.finish(throwing: CancellationError())
+        }
+    }
+
+    func setSettings(settings: [String: NSObject & Sendable]) async throws {
+        try await performChargingHelperCommand { helper, reply in
+            helper.setSettings(settings: settings, reply: reply)
         }
     }
 
     func chargeToLimit() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.chargeToLimit { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.chargeToLimit(reply: reply)
         }
     }
 
     func chargeToFull() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.chargeToFull { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.chargeToFull(reply: reply)
         }
     }
 
     func disableCharging() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.disableCharging { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.disableCharging(reply: reply)
         }
     }
 
     func cancelOverride() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.cancelOverride { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.cancelOverride(reply: reply)
         }
     }
 
     func disablePowerAdapter() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.disablePowerAdapter { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.disablePowerAdapter(reply: reply)
         }
     }
 
     func enablePowerAdapter() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.enablePowerAdapter { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.enablePowerAdapter(reply: reply)
         }
     }
 
     func manageMagsafeLED(target: MagSafeLEDState) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
-                continuation.resume(throwing: XPCError.commandFailed(error.localizedDescription))
-            }) else {
-                continuation.resume(throwing: XPCError.helperUnavailable)
-                return
-            }
-
-            helper.manageMagsafeLED(target: target.rawValue) { success, errorMessage in
-                if success {
-                    continuation.resume(returning: ())
-                } else {
-                    continuation.resume(
-                        throwing: XPCError.commandFailed(errorMessage ?? "Unknown error")
-                    )
-                }
-            }
+        try await performChargingHelperCommand { helper, reply in
+            helper.manageMagsafeLED(target: target.rawValue, reply: reply)
         }
     }
 
@@ -535,6 +620,8 @@ class BatteryService {
         backgroundPollTask = nil
         delayedPollTask?.cancel()
         delayedPollTask = nil
+        confirmationPollTask?.cancel()
+        confirmationPollTask = nil
         ioKitService.stop()
         xpcManager.disconnect()
     }
@@ -544,5 +631,107 @@ class BatteryService {
         smcPollTask?.cancel()
         backgroundPollTask?.cancel()
         delayedPollTask?.cancel()
+        confirmationPollTask?.cancel()
+        ioKitService.stop()
+    }
+}
+
+private nonisolated final class XPCValueGate<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var pendingValue: T?
+    private var isFinished = false
+
+    func attach(_ continuation: CheckedContinuation<T, Never>, timeout: Duration, timeoutValue: T) {
+        lock.lock()
+        if isFinished, let pendingValue {
+            lock.unlock()
+            continuation.resume(returning: pendingValue)
+            return
+        }
+        self.continuation = continuation
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: timeout)
+            } catch {
+                return
+            }
+            self?.finish(returning: timeoutValue)
+        }
+        self.timeoutTask = timer
+        lock.unlock()
+    }
+
+    func finish(returning value: T) {
+        lock.lock()
+        guard !isFinished else {
+            lock.unlock()
+            return
+        }
+        isFinished = true
+        pendingValue = value
+        let cont = continuation
+        let timer = timeoutTask
+        continuation = nil
+        timeoutTask = nil
+        lock.unlock()
+
+        timer?.cancel()
+        cont?.resume(returning: value)
+    }
+}
+
+private nonisolated final class XPCCommandGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var timeoutTask: Task<Void, Never>?
+    private var pendingResult: Result<Void, Error>?
+    private var isFinished = false
+
+    func attach(_ continuation: CheckedContinuation<Void, Error>, timeout: Duration) {
+        lock.lock()
+        if isFinished, let pendingResult {
+            lock.unlock()
+            continuation.resume(with: pendingResult)
+            return
+        }
+        self.continuation = continuation
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: timeout)
+            } catch {
+                return
+            }
+            self?.finish(throwing: XPCError.commandFailed("Helper request timed out"))
+        }
+        self.timeoutTask = timer
+        lock.unlock()
+    }
+
+    func finish() {
+        complete(with: .success(()))
+    }
+
+    func finish(throwing error: Error) {
+        complete(with: .failure(error))
+    }
+
+    private func complete(with result: Result<Void, Error>) {
+        lock.lock()
+        guard !isFinished else {
+            lock.unlock()
+            return
+        }
+        isFinished = true
+        pendingResult = result
+        let cont = continuation
+        let timer = timeoutTask
+        continuation = nil
+        timeoutTask = nil
+        lock.unlock()
+
+        timer?.cancel()
+        cont?.resume(with: result)
     }
 }

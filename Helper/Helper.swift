@@ -17,7 +17,12 @@ final class Helper: NSObject, HelperProtocol {
     ) {
         do {
             let batteryVoltage = try SMCBattery.getVoltage()
-            let batteryCurrent = try SMCBattery.getCurrent()
+            var batteryCurrent = try SMCBattery.getCurrent()
+
+            if abs(batteryCurrent) < 0.05 {
+                batteryCurrent = 0
+            }
+
             let batteryPower = batteryVoltage * batteryCurrent
 
             reply(batteryVoltage, batteryCurrent, batteryPower, nil)

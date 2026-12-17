@@ -6,7 +6,13 @@ All notable changes to Stasis are documented here.
 
 ## Unreleased
 
-- No unreleased changes yet.
+### Features & Core Capabilities
+- **Settings Redesign & Topic Search:** Redesigned the Settings sidebar with custom Icon Composer assets (`sync_icons.sh`), added multi-token localized topic search with jump-to-section scrolling and navigation history, and reorganized settings panes across all 18 localizations.
+
+### Bug Fixes & Refinements
+- **Charging State Stabilization:** Stabilized charging state transitions with hysteresis to prevent Notch HUD flapping around charge limits (#59).
+- **Concurrency, Timeouts & Shutdown:** Offloaded IOKit/USB monitoring and `SMAppService` upgrades off the main thread, added bounded timeouts and atomic cancellation gates across XPC calls and subprocesses, fixed calibration/override transition races, and ensured clean daemon and app termination.
+- **Memory & Resource Optimization:** Broke observation retain cycles, suspended idle HUD/calibration/energy loops, switched loggers to persistent file handles with bounded OSLog diagnostic scans, cached Settings search indexes and Notch HUD text sizing, and released closed Settings windows.
 
 ---
 

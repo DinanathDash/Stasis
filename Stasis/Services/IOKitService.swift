@@ -1,4 +1,3 @@
-import Defaults
 import Foundation
 import IOKit
 import IOKit.ps
@@ -6,20 +5,30 @@ import IOKit.pwr_mgt
 import os.log
 import smc_power
 
-@MainActor
-class IOKitService {
-    private nonisolated(unsafe) var notificationPort: IONotificationPortRef?
-    private nonisolated(unsafe) var interestNotification: io_object_t = 0
-    private nonisolated(unsafe) var batteryService: io_service_t = 0
+nonisolated final class IOKitService: @unchecked Sendable {
+    private let workerQueue = DispatchQueue(
+        label: "com.dinanathdash.stasis.iokit",
+        qos: .utility
+    )
+    private let workerQueueKey = DispatchSpecificKey<UInt8>()
 
-    private var continuation:
-        AsyncStream<(BatteryMetrics, AdapterMetrics)>.Continuation?
-    private nonisolated(unsafe) var refreshTask: Task<Void, Never>?
-    private nonisolated(unsafe) var calibratedHealthTask: Task<Void, Never>?
+    private var notificationPort: IONotificationPortRef?
+    private var interestNotification: io_object_t = 0
+    private var batteryService: io_service_t = 0
+
+    private var continuation: AsyncStream<(BatteryMetrics, AdapterMetrics)>.Continuation?
+    private var refreshTimer: DispatchSourceTimer?
+    private var isFastRefresh = false
+    private var activeCalibratedBox: LockedProcessBox?
+    private var isCalibratedFetchInFlight = false
 
     private let logger = StasisLog(category: "IOKitService")
     private var lastLoggedMetrics: (percent: Int, isCharging: Bool, timeRemaining: Int, connected: Bool, adapterWatts: Int, temp: Double)?
     private var lastLoggedMetricsTime: Date = .distantPast
+
+    init() {
+        workerQueue.setSpecific(key: workerQueueKey, value: 1)
+    }
 
     private func shouldLogMetrics(_ battery: BatteryMetrics, adapter: AdapterMetrics) -> Bool {
         let now = Date()
@@ -46,15 +55,32 @@ class IOKitService {
 
     func metricsStream() -> AsyncStream<(BatteryMetrics, AdapterMetrics)> {
         AsyncStream { continuation in
-            self.continuation = continuation
-
             continuation.onTermination = { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.stop()
-                }
+                self?.stop()
             }
 
-            self.startNotifications()
+            self.workerQueue.async { [weak self] in
+                guard let self else {
+                    continuation.finish()
+                    return
+                }
+                self.continuation?.finish()
+                self.continuation = continuation
+                self.startNotifications()
+            }
+        }
+    }
+
+    func setFastRefresh(_ enabled: Bool) {
+        workerQueue.async { [weak self] in
+            guard let self, self.isFastRefresh != enabled else { return }
+            self.isFastRefresh = enabled
+            if self.refreshTimer != nil {
+                self.scheduleRefreshTimer()
+                if enabled {
+                    self.emitMetrics()
+                }
+            }
         }
     }
 
@@ -80,10 +106,7 @@ class IOKitService {
             return
         }
 
-        let notificationSource = IONotificationPortGetRunLoopSource(
-            notificationPort
-        ).takeUnretainedValue()
-        CFRunLoopAddSource(CFRunLoopGetMain(), notificationSource, .commonModes)
+        IONotificationPortSetDispatchQueue(notificationPort, workerQueue)
 
         let context = UnsafeMutableRawPointer(
             Unmanaged.passUnretained(self).toOpaque()
@@ -93,9 +116,7 @@ class IOKitService {
             guard let refcon else { return }
             let monitor = Unmanaged<IOKitService>.fromOpaque(refcon)
                 .takeUnretainedValue()
-            MainActor.assumeIsolated {
-                monitor.emitMetrics()
-            }
+            monitor.emitMetrics()
         }
 
         let result = IOServiceAddInterestNotification(
@@ -116,18 +137,15 @@ class IOKitService {
         }
 
         emitMetrics()
-        startRefreshLoop()
+        scheduleRefreshTimer()
     }
 
-    private nonisolated func teardownIOKitObjects() {
+    private func teardownIOKitObjects() {
         if interestNotification != 0 {
             IOObjectRelease(interestNotification)
             interestNotification = 0
         }
         if let notificationPort {
-            let source = IONotificationPortGetRunLoopSource(notificationPort)
-                .takeUnretainedValue()
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             IONotificationPortDestroy(notificationPort)
             self.notificationPort = nil
         }
@@ -138,21 +156,38 @@ class IOKitService {
     }
 
     func stop() {
-        refreshTask?.cancel()
-        refreshTask = nil
-        calibratedHealthTask?.cancel()
-        calibratedHealthTask = nil
+        if DispatchQueue.getSpecific(key: workerQueueKey) != nil {
+            stopOnWorker()
+        } else {
+            workerQueue.async { [weak self] in
+                self?.stopOnWorker()
+            }
+        }
+    }
+
+    private func stopOnWorker() {
+        refreshTimer?.cancel()
+        refreshTimer = nil
+        activeCalibratedBox?.terminate()
+        activeCalibratedBox = nil
+        isCalibratedFetchInFlight = false
         teardownIOKitObjects()
+        continuation?.finish()
         continuation = nil
     }
 
     deinit {
-        refreshTask?.cancel()
-        calibratedHealthTask?.cancel()
-        teardownIOKitObjects()
+        if DispatchQueue.getSpecific(key: workerQueueKey) != nil {
+            stopOnWorker()
+        } else {
+            workerQueue.sync {
+                stopOnWorker()
+            }
+        }
     }
 
     private func emitMetrics() {
+        guard batteryService != 0 else { return }
         fetchCalibratedHealthIfNeeded()
 
         let powerInfo = getPowerSourceInfo() as? [String: Any]
@@ -291,7 +326,7 @@ class IOKitService {
     }
 
     private func fetchCalibratedHealthIfNeeded() {
-        guard calibratedHealthTask == nil else { return }
+        guard !isCalibratedFetchInFlight else { return }
 
         let now = Date()
         let retryInterval: TimeInterval = calibratedHealthCache == nil ? 60 : 3600
@@ -300,60 +335,73 @@ class IOKitService {
         else { return }
 
         lastCalibratedAttempt = now
+        isCalibratedFetchInFlight = true
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
-        proc.arguments = ["SPPowerDataType"]
-        let outPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = FileHandle.nullDevice
+        let box = LockedProcessBox()
+        activeCalibratedBox = box
 
-        calibratedHealthTask = Task { [weak self] in
-            defer { self?.calibratedHealthTask = nil }
-            let percent: Int? = await withTaskCancellationHandler {
-                await Task.detached(priority: .utility) {
-                    do {
-                        try proc.run()
-                    } catch {
-                        return nil
-                    }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+            proc.arguments = ["SPPowerDataType"]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = FileHandle.nullDevice
 
-                    let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-                    proc.waitUntilExit()
+            let timeoutItem = DispatchWorkItem {
+                box.terminate()
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15, execute: timeoutItem)
 
-                    guard !Task.isCancelled,
-                          let output = String(data: data, encoding: .utf8)
-                    else {
-                        return nil
-                    }
+            var parsedPercent: Int?
+            if box.run(proc) {
+                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                try? outPipe.fileHandleForReading.close()
+                proc.waitUntilExit()
+                timeoutItem.cancel()
 
-                    // Look for: Maximum Capacity: 92%
-                    let regex = try? NSRegularExpression(
-                        pattern: #"Maximum Capacity:\s+(\d+)%"#,
-                        options: .caseInsensitive
-                    )
-                    guard let match = regex?.firstMatch(
-                        in: output,
-                        options: [],
-                        range: NSRange(output.startIndex..., in: output)
-                    ),
-                        let range = Range(match.range(at: 1), in: output),
-                        let parsed = Int(output[range])
-                    else {
-                        return nil
-                    }
-                    return parsed
-                }.value
-            } onCancel: {
-                if proc.isRunning {
-                    proc.terminate()
+                if !box.wasCancelled,
+                   proc.terminationStatus == 0,
+                   let output = String(data: data, encoding: .utf8)
+                {
+                    parsedPercent = Self.parseCalibratedHealth(from: output)
                 }
+            } else {
+                timeoutItem.cancel()
+                try? outPipe.fileHandleForReading.close()
             }
 
-            guard let self, !Task.isCancelled, let percent else { return }
-            self.calibratedHealthCache = percent
-            self.lastCalibratedFetch = Date()
+            let resolvedPercent = parsedPercent
+            self?.workerQueue.async { [weak self] in
+                guard let self else { return }
+                if self.activeCalibratedBox === box {
+                    self.activeCalibratedBox = nil
+                }
+                self.isCalibratedFetchInFlight = false
+                guard !box.wasCancelled, let resolvedPercent else { return }
+                self.calibratedHealthCache = resolvedPercent
+                self.lastCalibratedFetch = Date()
+            }
         }
+    }
+
+    private static let maxCapacityRegex = try? NSRegularExpression(
+        pattern: #"Maximum Capacity:\s+(\d+)%"#,
+        options: .caseInsensitive
+    )
+
+    private static func parseCalibratedHealth(from output: String) -> Int? {
+        guard let match = maxCapacityRegex?.firstMatch(
+            in: output,
+            options: [],
+            range: NSRange(output.startIndex..., in: output)
+        ),
+            let range = Range(match.range(at: 1), in: output),
+            let parsed = Int(output[range])
+        else {
+            return nil
+        }
+        return parsed
     }
 
     private func getTimeRemaining(powerInfo: [String: Any]?) -> Int? {
@@ -545,19 +593,16 @@ class IOKitService {
         .sorted { $0.portIndex < $1.portIndex }
     }
 
-    private func startRefreshLoop() {
-        guard refreshTask == nil else { return }
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .milliseconds(500))
-                } catch {
-                    break
-                }
-                guard !Task.isCancelled else { break }
-                self?.emitMetrics()
-            }
+    private func scheduleRefreshTimer() {
+        refreshTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: workerQueue)
+        let interval: DispatchTimeInterval = isFastRefresh ? .seconds(1) : .seconds(2)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(200))
+        timer.setEventHandler { [weak self] in
+            self?.emitMetrics()
         }
+        refreshTimer = timer
+        timer.resume()
     }
 
     private func getConnectedUSBAccessories() -> [AccessoryType] {
@@ -573,7 +618,6 @@ class IOKitService {
         var portGroups: [UInt32: [AccessoryType]] = [:]
 
         if result == kIOReturnSuccess, iterator != 0 {
-            defer { IOObjectRelease(iterator) }
             var service = IOIteratorNext(iterator)
             while service != 0 {
                 if let name = IORegistryEntryCreateCFProperty(service, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
@@ -613,6 +657,47 @@ class IOKitService {
                 return .hub
             }
             return items.first ?? .unknown
+        }
+    }
+}
+
+private nonisolated final class LockedProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    var wasCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func run(_ process: Process) -> Bool {
+        lock.lock()
+        guard !cancelled else {
+            lock.unlock()
+            return false
+        }
+        self.process = process
+        do {
+            try process.run()
+            lock.unlock()
+            return true
+        } catch {
+            self.process = nil
+            lock.unlock()
+            return false
+        }
+    }
+
+    func terminate() {
+        lock.lock()
+        cancelled = true
+        let running = process
+        lock.unlock()
+
+        if let running, running.isRunning {
+            running.terminate()
         }
     }
 }

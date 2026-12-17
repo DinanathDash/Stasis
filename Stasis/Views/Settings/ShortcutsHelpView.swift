@@ -12,6 +12,7 @@ struct ShortcutItem: Identifiable {
 
 struct ShortcutsHelpView: View {
     let capabilities: DeviceCapabilities
+    var scrollRequest: SettingsScrollRequest? = nil
     @State private var copiedURL: String? = nil
 
     private var shortcuts: [ShortcutItem] {
@@ -105,112 +106,117 @@ struct ShortcutsHelpView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Header section
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Shortcuts & Automation")
-                        .font(.title2)
-                        .fontWeight(.bold)
-
-                    Text("Stasis supports custom URL schemes (**stasis://**) and command-line automation. This is a 100 percent reliable, universal automation system that works in Apple Shortcuts, Raycast, Alfred, and Terminal scripts—without needing an Apple Developer Account.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-
-                // Apple Shortcuts Guide Card
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("How to use in Apple's Shortcuts App", systemImage: "bolt.fill")
-                        .font(.headline)
-
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    // Header section
                     VStack(alignment: .leading, spacing: 8) {
-                        StepView(step: 1, text: "Open Apple's **Shortcuts** app on your Mac.")
-                        StepView(step: 2, text: "Create a new Shortcut and add the **Open URL** action.")
-                        StepView(step: 3, text: "Paste any Stasis URL from the reference list below (e.g., `stasis://charge-limit?value=80`).")
-                        StepView(step: 4, text: "Run your Shortcut from your Menu Bar, Keyboard Shortcut, Dock, or Siri!")
+                        Text("Shortcuts & Automation")
+                            .font(.title2)
+                            .fontWeight(.bold)
+
+                        Text("Stasis supports custom URL schemes (**stasis://**) and command-line automation. This is a 100 percent reliable, universal automation system that works in Apple Shortcuts, Raycast, Alfred, and Terminal scripts—without needing an Apple Developer Account.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
                     }
-                    .padding(.top, 4)
-                }
-                .padding(14)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(10)
+                    .id(SettingsSectionID.shortcutsOverview)
 
-                // Terminal / Script Guide Card
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("CLI & Terminal Usage", systemImage: "terminal.fill")
-                        .font(.headline)
+                    // Apple Shortcuts Guide Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("How to use in Apple's Shortcuts App", systemImage: "bolt.fill")
+                            .font(.headline)
 
-                    Text("You can run any Stasis command from Terminal, shell scripts, Raycast, or Alfred using the `open` command:")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    Text(verbatim: "open \"stasis://charge-limit?value=80\"")
-                        .font(.system(.footnote, design: .monospaced))
-                        .padding(8)
-                        .background(Color(NSColor.textBackgroundColor))
-                        .cornerRadius(6)
-                }
-                .padding(14)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(10)
-
-                Text("URL Scheme Reference")
-                    .font(.headline)
-                    .padding(.top, 4)
-
-                // Shortcuts Reference Table
-                VStack(spacing: 10) {
-                    ForEach(shortcuts) { item in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(item.title)
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-
-                                Spacer()
-
-                                HStack(spacing: 6) {
-                                    Button {
-                                        copyToClipboard(item.urlString)
-                                    } label: {
-                                        if copiedURL == item.urlString {
-                                            Label("Copied", systemImage: "checkmark")
-                                                .font(.caption)
-                                        } else {
-                                            Label("Copy URL", systemImage: "doc.on.doc")
-                                                .font(.caption)
-                                        }
-                                    }
-                                    .buttonStyle(.bordered)
-
-                                    Button {
-                                        if let url = URL(string: item.urlString) {
-                                            StasisURLHandler.shared.handleURL(url)
-                                        }
-                                    } label: {
-                                        Label("Test", systemImage: "play.fill")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                }
-                            }
-
-                            Text(item.description)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-
-                            Text(item.urlString)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.accentColor)
-                                .textSelection(.enabled)
+                            StepView(step: 1, text: "Open Apple's **Shortcuts** app on your Mac.")
+                            StepView(step: 2, text: "Create a new Shortcut and add the **Open URL** action.")
+                            StepView(step: 3, text: "Paste any Stasis URL from the reference list below (e.g., `stasis://charge-limit?value=80`).")
+                            StepView(step: 4, text: "Run your Shortcut from your Menu Bar, Keyboard Shortcut, Dock, or Siri!")
                         }
-                        .padding(12)
-                        .background(Color(NSColor.controlBackgroundColor))
-                        .cornerRadius(8)
+                        .padding(.top, 4)
+                    }
+                    .padding(14)
+                    .background(Color(NSColor.controlBackgroundColor))
+                    .cornerRadius(10)
+
+                    // Terminal / Script Guide Card
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("CLI & Terminal Usage", systemImage: "terminal.fill")
+                            .font(.headline)
+
+                        Text("You can run any Stasis command from Terminal, shell scripts, Raycast, or Alfred using the `open` command:")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+
+                        Text(verbatim: "open \"stasis://charge-limit?value=80\"")
+                            .font(.system(.footnote, design: .monospaced))
+                            .padding(8)
+                            .background(Color(NSColor.textBackgroundColor))
+                            .cornerRadius(6)
+                    }
+                    .padding(14)
+                    .background(Color(NSColor.controlBackgroundColor))
+                    .cornerRadius(10)
+
+                    Text("URL Scheme Reference")
+                        .font(.headline)
+                        .padding(.top, 4)
+                        .id(SettingsSectionID.shortcutsURLReference)
+
+                    // Shortcuts Reference Table
+                    VStack(spacing: 10) {
+                        ForEach(shortcuts) { item in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(item.title)
+                                        .font(.subheadline)
+                                        .fontWeight(.semibold)
+
+                                    Spacer()
+
+                                    HStack(spacing: 6) {
+                                        Button {
+                                            copyToClipboard(item.urlString)
+                                        } label: {
+                                            if copiedURL == item.urlString {
+                                                Label("Copied", systemImage: "checkmark")
+                                                    .font(.caption)
+                                            } else {
+                                                Label("Copy URL", systemImage: "doc.on.doc")
+                                                    .font(.caption)
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+
+                                        Button {
+                                            if let url = URL(string: item.urlString) {
+                                                StasisURLHandler.shared.handleURL(url)
+                                            }
+                                        } label: {
+                                            Label("Test", systemImage: "play.fill")
+                                                .font(.caption)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    }
+                                }
+
+                                Text(item.description)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+
+                                Text(item.urlString)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundColor(.accentColor)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(12)
+                            .background(Color(NSColor.controlBackgroundColor))
+                            .cornerRadius(8)
+                        }
                     }
                 }
+                .padding(24)
             }
-            .padding(24)
+            .settingsScrollSync(scrollRequest, using: proxy)
         }
     }
 

@@ -1,0 +1,239 @@
+{
+  "fill" : "system-light",
+  "groups" : [
+    {
+      "hidden" : false,
+      "layers" : [
+        {
+          "hidden" : false,
+          "image-name" : "Vector-1.svg",
+          "name" : "Vector-1",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0.38238000000001193,
+              -112.14699999999993
+            ]
+          }
+        },
+        {
+          "image-name" : "Vector-3.svg",
+          "name" : "Vector-3",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.38238000000001193,
+              -163.59500000000003
+            ]
+          }
+        },
+        {
+          "fill" : {
+            "automatic-gradient" : "display-p3:0.09669,0.22367,0.75777,1.00000"
+          },
+          "hidden" : false,
+          "image-name" : "Vector-2.svg",
+          "name" : "Vector-2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              94,
+              -112.14699999999993
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : "system-dark"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "system-light"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "image-name" : "Vector.svg",
+          "name" : "Vector",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.38238000000001193,
+              -163.59500000000003
+            ]
+          }
+        }
+      ],
+      "name" : "Cube-1",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "hidden" : false,
+      "layers" : [
+        {
+          "hidden" : false,
+          "image-name" : "Vector-1.svg",
+          "name" : "Vector-1",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -197.23523999999998,
+              214.5
+            ]
+          }
+        },
+        {
+          "image-name" : "Vector-3.svg",
+          "name" : "Vector-3",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -198,
+              163.0519999999999
+            ]
+          }
+        },
+        {
+          "fill" : {
+            "automatic-gradient" : "display-p3:0.96015,0.74805,0.33313,1.00000"
+          },
+          "hidden" : false,
+          "image-name" : "Vector-2.svg",
+          "name" : "Vector-2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -103.61761999999999,
+              214.5
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : "system-dark"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "system-light"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "image-name" : "Vector.svg",
+          "name" : "Vector",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -198,
+              163.0519999999999
+            ]
+          }
+        }
+      ],
+      "name" : "Cube-2",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "hidden" : false,
+      "layers" : [
+        {
+          "hidden" : false,
+          "image-name" : "Vector-1.svg",
+          "name" : "Vector-1",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              198.38238,
+              214.5
+            ]
+          }
+        },
+        {
+          "image-name" : "Vector-3.svg",
+          "name" : "Vector-3",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              197.61762,
+              163.05200000000002
+            ]
+          }
+        },
+        {
+          "fill" : {
+            "automatic-gradient" : "display-p3:0.46374,0.19489,0.07536,1.00000"
+          },
+          "hidden" : false,
+          "image-name" : "Vector-2.svg",
+          "name" : "Vector-2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              292,
+              214.5
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : "system-dark"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "system-light"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "image-name" : "Vector.svg",
+          "name" : "Vector",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              197.61762,
+              163.05200000000002
+            ]
+          }
+        }
+      ],
+      "name" : "Cube-3",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

@@ -8,6 +8,8 @@ import SwiftUI
 class NotchHUDManager {
     private var windows: [NotchWindow] = []
     private let viewModel: MenuViewModel
+    private nonisolated(unsafe) var hudPreferenceTask: Task<Void, Never>?
+    private nonisolated(unsafe) var baselineTask: Task<Void, Never>?
     private nonisolated(unsafe) var powerStateObservationTask: Task<Void, Never>?
     private nonisolated(unsafe) var viewModelObservationTask: Task<Void, Never>?
     private nonisolated(unsafe) var defaultsObservationTask: Task<Void, Never>?
@@ -27,10 +29,43 @@ class NotchHUDManager {
 
     init(viewModel: MenuViewModel) {
         self.viewModel = viewModel
-        startObserving()
+        startObservingPreference()
     }
 
     func stop() {
+        hudPreferenceTask?.cancel()
+        hudPreferenceTask = nil
+        stopContentObservers()
+        dismissWindows(release: true)
+    }
+
+    deinit {
+        hudPreferenceTask?.cancel()
+        baselineTask?.cancel()
+        powerStateObservationTask?.cancel()
+        viewModelObservationTask?.cancel()
+        defaultsObservationTask?.cancel()
+        showAnimationTask?.cancel()
+        hideTask?.cancel()
+    }
+
+    private func startObservingPreference() {
+        hudPreferenceTask = Task { [weak self] in
+            for await enabled in Defaults.updates(.enableNotchHUD, initial: true) {
+                guard let self, !Task.isCancelled else { break }
+                if enabled {
+                    self.startObservingContent()
+                } else {
+                    self.stopContentObservers()
+                    self.dismissWindows(release: true)
+                }
+            }
+        }
+    }
+
+    private func stopContentObservers() {
+        baselineTask?.cancel()
+        baselineTask = nil
         powerStateObservationTask?.cancel()
         powerStateObservationTask = nil
         viewModelObservationTask?.cancel()
@@ -41,88 +76,110 @@ class NotchHUDManager {
         showAnimationTask = nil
         hideTask?.cancel()
         hideTask = nil
+    }
+
+    private func dismissWindows(release: Bool) {
+        state.isVisible = false
         for window in windows {
             window.orderOut(nil)
+            if release {
+                window.contentView = nil
+            }
+        }
+        if release {
+            windows.removeAll()
         }
     }
 
-    deinit {
-        powerStateObservationTask?.cancel()
-        viewModelObservationTask?.cancel()
-        defaultsObservationTask?.cancel()
-        showAnimationTask?.cancel()
-        hideTask?.cancel()
+    private func captureBaseline() {
+        previousChargingMode = viewModel.chargingMode
+        previousLowPowerMode = viewModel.isLowPowerModeEnabled
+        previousForceDischarge = viewModel.forceDischargeActive
+        previousAdapterConnected = viewModel.adapterConnected
+        previousCalibrationStatus = Defaults[.calibrationStatus]
+        previousChargeLimitOverride = viewModel.chargeLimitOverrideActive
+        previousChargeToLimit = viewModel.chargeToLimitActive
+        previousManageCharging = Defaults[.manageCharging]
     }
 
-    private func startObserving() {
-        powerStateObservationTask = Task { [weak self] in
-            // Wait for initial values to settle
+    private func startObservingContent() {
+        guard baselineTask == nil, powerStateObservationTask == nil else { return }
+
+        baselineTask = Task { [weak self] in
+            defer { self?.baselineTask = nil }
+            // Wait for initial values to settle before watching transitions
             do {
                 try await Task.sleep(for: .seconds(2))
             } catch {
                 return
             }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, Defaults[.enableNotchHUD] else { return }
+            self.captureBaseline()
+            self.attachObservers()
+        }
+    }
 
-            // Set initial state without triggering HUD
-            self.previousChargingMode = self.viewModel.chargingMode
-            self.previousLowPowerMode = self.viewModel.isLowPowerModeEnabled
-            self.previousForceDischarge = self.viewModel.forceDischargeActive
-            self.previousAdapterConnected = self.viewModel.adapterConnected
-            self.previousCalibrationStatus = Defaults[.calibrationStatus]
-            self.previousChargeLimitOverride = self.viewModel.chargeLimitOverrideActive
-            self.previousChargeToLimit = self.viewModel.chargeToLimitActive
-            self.previousManageCharging = Defaults[.manageCharging]
+    private func attachObservers() {
+        let viewModel = self.viewModel
 
+        powerStateObservationTask = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange) {
                 guard !Task.isCancelled else { break }
-                self.checkStateAndShowHUD()
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.checkStateAndShowHUD()
+                    return true
+                }()
+                guard isAlive else { break }
             }
         }
 
         viewModelObservationTask = Task { [weak self] in
-            // Give time for initial properties to settle
-            do {
-                try await Task.sleep(for: .seconds(2))
-            } catch {
-                return
-            }
             while !Task.isCancelled {
-                guard let self else { return }
-                let gate = HUDContinuationGate()
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        gate.store(continuation)
-                        withObservationTracking {
-                            _ = self.viewModel.chargingMode
-                            _ = self.viewModel.isLowPowerModeEnabled
-                            _ = self.viewModel.forceDischargeActive
-                            _ = self.viewModel.adapterConnected
-                            _ = self.viewModel.chargeLimitOverrideActive
-                            _ = self.viewModel.chargeToLimitActive
-                        } onChange: {
-                            Task { @MainActor in
-                                gate.resume()
-                            }
-                        }
-                    }
-                } onCancel: {
-                    gate.resume()
-                }
+                await Self.waitForViewModelChange(on: viewModel)
                 guard !Task.isCancelled else { break }
-                self.checkStateAndShowHUD()
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.checkStateAndShowHUD()
+                    return true
+                }()
+                guard isAlive else { break }
             }
         }
 
         defaultsObservationTask = Task { [weak self] in
-            // Observe defaults for calibration
-            for await _ in Defaults.updates(
-                [.calibrationStatus, .manageCharging],
-                initial: false
-            ) {
-                guard let self, !Task.isCancelled else { break }
-                self.checkStateAndShowHUD()
+            for await _ in Defaults.updates([.calibrationStatus, .manageCharging], initial: false) {
+                guard !Task.isCancelled else { break }
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.checkStateAndShowHUD()
+                    return true
+                }()
+                guard isAlive else { break }
             }
+        }
+    }
+
+    private static func waitForViewModelChange(on viewModel: MenuViewModel) async {
+        let gate = HUDContinuationGate()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                gate.store(continuation)
+                withObservationTracking {
+                    _ = viewModel.chargingMode
+                    _ = viewModel.isLowPowerModeEnabled
+                    _ = viewModel.forceDischargeActive
+                    _ = viewModel.adapterConnected
+                    _ = viewModel.chargeLimitOverrideActive
+                    _ = viewModel.chargeToLimitActive
+                } onChange: {
+                    Task { @MainActor in
+                        gate.resume()
+                    }
+                }
+            }
+        } onCancel: {
+            gate.resume()
         }
     }
 
@@ -157,6 +214,26 @@ class NotchHUDManager {
     }
 
     private func checkStateAndShowHUD() {
+        let currentChargingMode = viewModel.chargingMode
+        let currentLowPowerMode = viewModel.isLowPowerModeEnabled
+        let currentForceDischarge = viewModel.forceDischargeActive
+        let currentAdapterConnected = viewModel.adapterConnected
+        let currentCalibrationStatus = Defaults[.calibrationStatus]
+        let currentChargeLimitOverride = viewModel.chargeLimitOverrideActive
+        let currentChargeToLimit = viewModel.chargeToLimitActive
+        let currentManageCharging = Defaults[.manageCharging]
+
+        defer {
+            previousChargingMode = currentChargingMode
+            previousLowPowerMode = currentLowPowerMode
+            previousForceDischarge = currentForceDischarge
+            previousAdapterConnected = currentAdapterConnected
+            previousCalibrationStatus = currentCalibrationStatus
+            previousChargeLimitOverride = currentChargeLimitOverride
+            previousChargeToLimit = currentChargeToLimit
+            previousManageCharging = currentManageCharging
+        }
+
         guard Defaults[.enableNotchHUD] else { return }
 
         if !Defaults[.showNotchHUDOnLockScreen] {
@@ -167,15 +244,6 @@ class NotchHUDManager {
                 return
             }
         }
-
-        let currentChargingMode = viewModel.chargingMode
-        let currentLowPowerMode = viewModel.isLowPowerModeEnabled
-        let currentForceDischarge = viewModel.forceDischargeActive
-        let currentAdapterConnected = viewModel.adapterConnected
-        let currentCalibrationStatus = Defaults[.calibrationStatus]
-        let currentChargeLimitOverride = viewModel.chargeLimitOverrideActive
-        let currentChargeToLimit = viewModel.chargeToLimitActive
-        let currentManageCharging = Defaults[.manageCharging]
 
         // Determine what changed
         let modeChanged = currentChargingMode != previousChargingMode
@@ -205,16 +273,6 @@ class NotchHUDManager {
             )
             showHUD(with: text)
         }
-
-        // Update tracking
-        previousChargingMode = currentChargingMode
-        previousLowPowerMode = currentLowPowerMode
-        previousForceDischarge = currentForceDischarge
-        previousAdapterConnected = currentAdapterConnected
-        previousCalibrationStatus = currentCalibrationStatus
-        previousChargeLimitOverride = currentChargeLimitOverride
-        previousChargeToLimit = currentChargeToLimit
-        previousManageCharging = currentManageCharging
     }
 
     private func determineStatusText(
@@ -342,13 +400,14 @@ class NotchHUDManager {
         while windows.count > targetScreens.count {
             let window = windows.removeLast()
             window.orderOut(nil)
+            window.contentView = nil
         }
 
         // Ensure the windows are shown with the view bound to our state
         for (index, targetScreen) in targetScreens.enumerated() {
             let window = windows[index]
 
-            if window.contentView == nil || !wasVisible {
+            if window.contentView == nil || !wasVisible || window.screen !== targetScreen {
                 var calculatedNotchWidth: CGFloat = 180.0
                 if #available(macOS 12.0, *) {
                     if let leftArea = targetScreen.auxiliaryTopLeftArea,
@@ -406,9 +465,9 @@ class NotchHUDManager {
         // Cancel existing hide task
         hideTask?.cancel()
 
-        // Create new hide task
+        // Create new hide task (enforce minimum >50ms expand delay so collapsed state isn't stranded)
+        let duration = max(0.25, Defaults[.notchHUDDisplayDuration])
         hideTask = Task { [weak self] in
-            let duration = Defaults[.notchHUDDisplayDuration]
             do {
                 try await Task.sleep(for: .seconds(duration))
             } catch {

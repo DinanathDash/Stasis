@@ -8,7 +8,9 @@ struct OpenMenuIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let appDelegate = AppDelegate.shared else {
+        guard let appDelegate = AppDelegate.shared,
+              await appDelegate.ensureServicesReady() != nil
+        else {
             throw CustomIntentError.stasisNotReady
         }
         appDelegate.openMenuBarMenu()

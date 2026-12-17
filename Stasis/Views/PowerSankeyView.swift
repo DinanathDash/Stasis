@@ -13,6 +13,7 @@ struct PowerSankeyView: View {
     var hasMultiPort: Bool = false
     var connectedAccessories: [AccessoryType] = []
     let adapterConnected: Bool
+    @Default(.showTwoDecimalPowerValues) private var showTwoDecimalPowerValues
 
     private func safeIcon(at index: Int) -> String {
         if index < outputIcons.count {
@@ -33,15 +34,13 @@ struct PowerSankeyView: View {
     }
 
     var body: some View {
-        GeometryReader { _ in
-            ZStack {
-                flowsAndLabels
+        ZStack {
+            flowsAndLabels
 
-                HStack {
-                    leftNodes
-                    Spacer()
-                    rightNodes
-                }
+            HStack {
+                leftNodes
+                Spacer()
+                rightNodes
             }
         }
         .frame(height: Layout.viewHeight)
@@ -51,7 +50,7 @@ struct PowerSankeyView: View {
 
     private func flowLabel(for power: Double, leftY: CGFloat, rightY: CGFloat, width: CGFloat, midX: CGFloat) -> some View {
         let angle = atan2(2 * (rightY - leftY), width)
-        return PowerLabel(power: power)
+        return PowerLabel(power: power, showTwoDecimalPlaces: showTwoDecimalPowerValues)
             .rotationEffect(.radians(angle))
             .position(x: midX, y: (leftY + rightY) / 2)
     }
@@ -238,7 +237,7 @@ struct PowerSankeyView: View {
                     }
 
                     // Adapter Label (0W)
-                    PowerLabel(power: 0)
+                    PowerLabel(power: 0, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         .opacity(0.3)
                         .position(x: midX, y: H - (nodeH / 2))
                 } else {
@@ -286,7 +285,8 @@ struct PowerSankeyView: View {
                     NodeView(
                         icon: "bolt.fill",
                         value: abs(adapterPower),
-                        isLeftSide: true
+                        isLeftSide: true,
+                        showTwoDecimalPlaces: showTwoDecimalPowerValues
                     )
                     .frame(height: Layout.largeNodeHeight)
                 } else {
@@ -294,33 +294,35 @@ struct PowerSankeyView: View {
                         NodeView(
                             icon: "powerplug.fill",
                             value: nil,
-                            isLeftSide: true
+                            isLeftSide: true,
+                            showTwoDecimalPlaces: showTwoDecimalPowerValues
                         )
                         .frame(height: Layout.largeNodeHeight)
                     } else {
                         NodeView(
                             icon: "powerplug.fill",
                             value: nil,
-                            isLeftSide: true
+                            isLeftSide: true,
+                            showTwoDecimalPlaces: showTwoDecimalPowerValues
                         )
                     }
                 }
             case .both:
-                NodeView(icon: "battery.100", value: nil, isLeftSide: true)
+                NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                 Spacer(minLength: Layout.spacerHeight)
-                NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true)
+                NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
             case .battery:
                 if adapterConnected {
-                    NodeView(icon: "battery.100", value: nil, isLeftSide: true)
+                    NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     Spacer(minLength: Layout.spacerHeight)
-                    NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true)
+                    NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         .opacity(0.3)
                 } else {
                     if hasAnyOutput {
-                        NodeView(icon: "battery.100", value: nil, isLeftSide: true)
+                        NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                             .frame(height: Layout.largeNodeHeight)
                     } else {
-                        NodeView(icon: "battery.100", value: nil, isLeftSide: true)
+                        NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     }
                 }
             }
@@ -337,41 +339,47 @@ struct PowerSankeyView: View {
                     NodeView(
                         icon: "battery.100.bolt",
                         value: nil,
-                        isLeftSide: false
+                        isLeftSide: false,
+                        showTwoDecimalPlaces: showTwoDecimalPowerValues
                     )
                     Spacer(minLength: Layout.spacerHeight)
                     NodeView(
                         icon: "laptopcomputer",
                         value: nil,
-                        isLeftSide: false
+                        isLeftSide: false,
+                        showTwoDecimalPlaces: showTwoDecimalPowerValues
                     )
                     if outputPower > 0 {
                         Spacer(minLength: Layout.spacerHeight)
                         NodeView(
                             icon: safeIcon(at: 0),
                             value: nil,
-                            isLeftSide: false
+                            isLeftSide: false,
+                            showTwoDecimalPlaces: showTwoDecimalPowerValues
                         )
                     }
                 } else {
                     NodeView(
                         icon: "laptopcomputer",
                         value: nil,
-                        isLeftSide: false
+                        isLeftSide: false,
+                        showTwoDecimalPlaces: showTwoDecimalPowerValues
                     )
                     if outputPower > 0 {
                         Spacer(minLength: Layout.spacerHeight)
                         NodeView(
                             icon: safeIcon(at: 0),
                             value: nil,
-                            isLeftSide: false
+                            isLeftSide: false,
+                            showTwoDecimalPlaces: showTwoDecimalPowerValues
                         )
                         if hasTwoOutputs {
                             Spacer(minLength: Layout.spacerHeight)
                             NodeView(
                                 icon: safeIcon(at: 1),
                                 value: nil,
-                                isLeftSide: false
+                                isLeftSide: false,
+                                showTwoDecimalPlaces: showTwoDecimalPowerValues
                             )
                         }
                     }
@@ -380,38 +388,39 @@ struct PowerSankeyView: View {
                 NodeView(
                     icon: "laptopcomputer",
                     value: systemPower,
-                    isLeftSide: false
+                    isLeftSide: false,
+                    showTwoDecimalPlaces: showTwoDecimalPowerValues
                 )
                 .frame(height: Layout.largeNodeHeight)
             case .battery:
                 if adapterConnected {
                     if hasTwoOutputs {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     } else if hasAnyOutput {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     } else {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                             .frame(height: (Layout.viewHeight - Layout.spacerHeight) / 2)
                     }
                 } else {
                     if hasTwoOutputs {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     } else if hasAnyOutput {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                         Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false)
+                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     } else {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false)
+                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
                     }
                 }
             }
@@ -628,12 +637,12 @@ struct PowerSankeyView: View {
 
 struct PowerLabel: View {
     let power: Double
-    @Default(.showTwoDecimalPowerValues) private var showTwoDecimalPowerValues
+    var showTwoDecimalPlaces: Bool = false
 
     var body: some View {
         let formattedPower = PowerValueFormatter.string(
             from: power,
-            showTwoDecimalPlaces: showTwoDecimalPowerValues
+            showTwoDecimalPlaces: showTwoDecimalPlaces
         )
         Text("\(formattedPower) W")
             .font(.system(size: 13, weight: .medium))
@@ -646,30 +655,25 @@ struct NodeView: View {
     let icon: String
     let value: Double?
     let isLeftSide: Bool
+    var showTwoDecimalPlaces: Bool = false
     let cornerRadius: CGFloat = 16.0
-    @Default(.showTwoDecimalPowerValues) private var showTwoDecimalPowerValues
 
     var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: isLeftSide ? cornerRadius : 0,
+            bottomLeadingRadius: isLeftSide ? cornerRadius : 0,
+            bottomTrailingRadius: isLeftSide ? 0 : cornerRadius,
+            topTrailingRadius: isLeftSide ? 0 : cornerRadius,
+            style: .continuous
+        )
         ZStack {
-            UnevenRoundedRectangle(
-                topLeadingRadius: isLeftSide ? cornerRadius : 0,
-                bottomLeadingRadius: isLeftSide ? cornerRadius : 0,
-                bottomTrailingRadius: isLeftSide ? 0 : cornerRadius,
-                topTrailingRadius: isLeftSide ? 0 : cornerRadius,
-                style: .continuous
-            )
-            .fill(Color.primary.opacity(0.05))
-            .overlay(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: isLeftSide ? cornerRadius : 0,
-                    bottomLeadingRadius: isLeftSide ? cornerRadius : 0,
-                    bottomTrailingRadius: isLeftSide ? 0 : cornerRadius,
-                    topTrailingRadius: isLeftSide ? 0 : cornerRadius,
-                    style: .continuous
+            shape
+                .fill(Color.primary.opacity(0.05))
+                .overlay(
+                    shape
+                        .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
                 )
-                .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
-            )
-            .frame(width: 60)
+                .frame(width: 60)
 
             VStack(spacing: 4) {
                 if icon == "HubIcon" {
@@ -686,7 +690,7 @@ struct NodeView: View {
                 if let value {
                     let formattedPower = PowerValueFormatter.string(
                         from: value,
-                        showTwoDecimalPlaces: showTwoDecimalPowerValues
+                        showTwoDecimalPlaces: showTwoDecimalPlaces
                     )
                     Text("\(formattedPower) W")
                         .font(.system(size: 11, weight: .medium))

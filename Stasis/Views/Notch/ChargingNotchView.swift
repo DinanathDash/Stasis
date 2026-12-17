@@ -10,6 +10,25 @@ class NotchHUDState {
     var chargingMode: ChargingMode = .discharging
     var isLowPowerModeEnabled: Bool = false
 
+    @ObservationIgnored private var cachedStatusText: String?
+    @ObservationIgnored private var cachedTextWidth: CGFloat = 0
+    private static let statusFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+    private func measuredStatusTextWidth() -> CGFloat {
+        if cachedStatusText == statusText {
+            return cachedTextWidth
+        }
+        let width = (statusText as NSString).boundingRect(
+            with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+            options: .usesLineFragmentOrigin,
+            attributes: [.font: Self.statusFont],
+            context: nil
+        ).width
+        cachedStatusText = statusText
+        cachedTextWidth = width
+        return width
+    }
+
     // Dynamic metrics for an asymmetric pill that wraps perfectly tightly around content
     // but uses a visual offset to keep the physical hardware notch dead center
 
@@ -17,15 +36,8 @@ class NotchHUDState {
         if !isVisible {
             return 0
         }
-        // 16pt outer padding + text width + 16pt inner padding
-        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        let textWidth = (statusText as NSString).boundingRect(
-            with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
-            options: .usesLineFragmentOrigin,
-            attributes: [.font: font],
-            context: nil
-        ).width
-        return 20 + ceil(textWidth) + 16
+        // 20pt outer padding + text width + 16pt inner padding
+        return 20 + ceil(measuredStatusTextWidth()) + 16
     }
 
     var rightContentWidth: CGFloat {
@@ -58,6 +70,7 @@ struct ChargingNotchView: View {
     }
 
     var body: some View {
+        let notchShape = NotchShape()
         HStack(spacing: 0) {
             // LEFT SIDE: Text
             Text(state.statusText)
@@ -92,8 +105,8 @@ struct ChargingNotchView: View {
         .frame(width: dynamicWidth)
         .frame(maxHeight: .infinity)
         // Background and clip shape MUST be applied BEFORE offset so they perfectly wrap the asymmetric content
-        .background(NotchShape().fill(.black))
-        .clipShape(NotchShape())
+        .background(notchShape.fill(.black))
+        .clipShape(notchShape)
         // Offset the entire capsule so the 180 gap remains perfectly dead center on the physical hardware notch
         .offset(x: state.correctionOffset)
         // Improved bouncy spring animation (response: 0.4, dampingFraction: 0.6)

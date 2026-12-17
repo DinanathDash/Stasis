@@ -18,6 +18,10 @@ class CalibrationManager {
 
     private var hasRestoredForIdle = true
     private var lastRestingStepApplyDate: Date?
+    private var lastStepApplyDate: Date?
+    private var lastAppliedStatus: CalibrationStatus?
+    private var suppressedStatusEvaluation: CalibrationStatus?
+    private var isPresentingPermissionAlert = false
 
     private let logger = StasisLog(category: "CalibrationManager")
 
@@ -26,36 +30,50 @@ class CalibrationManager {
         self.chargeManager = chargeManager
         hasRestoredForIdle = (Defaults[.calibrationStatus] == .idle)
         startObservingMetrics()
-        startScheduler()
+        updateSchedulerState()
     }
 
     private func startObservingMetrics() {
+        let batteryService = self.batteryService
         metricsObservation = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                self.scheduleEvaluation(metrics: self.batteryService.metrics)
-                await self.waitForMetricsChange()
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.scheduleEvaluation(metrics: batteryService.metrics)
+                    return true
+                }()
+                guard isAlive else { return }
+                await Self.waitForMetricsChange(on: batteryService)
             }
         }
 
         statusObservation = Task { [weak self] in
-            for await _ in Defaults.updates([.calibrationStatus], initial: false) {
+            for await _ in Defaults.updates([.calibrationStatus, .enableAutomaticCalibration], initial: false) {
                 guard let self, !Task.isCancelled else { return }
+                self.updateSchedulerState()
+
                 let status = Defaults[.calibrationStatus]
                 if status == .idle {
                     self.lastRestingStepApplyDate = nil
+                    self.lastStepApplyDate = nil
+                    self.lastAppliedStatus = nil
+                    self.suppressedStatusEvaluation = nil
                     if !self.hasRestoredForIdle {
                         self.resetState()
                     }
                 } else {
                     self.hasRestoredForIdle = false
-                    self.scheduleEvaluation(metrics: self.batteryService.metrics)
+                    if self.suppressedStatusEvaluation == status {
+                        self.suppressedStatusEvaluation = nil
+                    } else {
+                        self.scheduleEvaluation(metrics: self.batteryService.metrics)
+                    }
                 }
             }
         }
     }
 
-    private func waitForMetricsChange() async {
+    private static func waitForMetricsChange(on batteryService: BatteryService) async {
         let gate = ContinuationGate()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -73,16 +91,23 @@ class CalibrationManager {
         }
     }
 
-    private func startScheduler() {
-        schedulerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.checkSchedule()
-                do {
-                    try await Task.sleep(for: .seconds(60))
-                } catch {
-                    break
+    private func updateSchedulerState() {
+        let shouldRun = Defaults[.enableAutomaticCalibration] && Defaults[.calibrationStatus] == .idle
+        if shouldRun {
+            guard schedulerTask == nil else { return }
+            schedulerTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.checkSchedule()
+                    do {
+                        try await Task.sleep(for: .seconds(60))
+                    } catch {
+                        break
+                    }
                 }
             }
+        } else {
+            schedulerTask?.cancel()
+            schedulerTask = nil
         }
     }
 
@@ -91,6 +116,9 @@ class CalibrationManager {
         logger.info("Starting battery calibration cycle manually")
         hasRestoredForIdle = false
         lastRestingStepApplyDate = nil
+        lastStepApplyDate = nil
+        lastAppliedStatus = nil
+        suppressedStatusEvaluation = .discharging
         Defaults[.calibrationStatus] = .discharging
         scheduleEvaluation(metrics: batteryService.metrics)
     }
@@ -125,6 +153,9 @@ class CalibrationManager {
     private func resetState() {
         hasRestoredForIdle = true
         lastRestingStepApplyDate = nil
+        lastStepApplyDate = nil
+        lastAppliedStatus = nil
+        suppressedStatusEvaluation = nil
         if Defaults[.calibrationStatus] != .idle {
             Defaults[.calibrationStatus] = .idle
         }
@@ -134,9 +165,11 @@ class CalibrationManager {
         restoreTask?.cancel()
         restoreTask = Task { [weak self] in
             guard let self else { return }
+            // Do not wipe a manual override if the user switched into one (which sets calibrationStatus = .idle).
+            guard !self.chargeManager.hasActiveOverride else { return }
             do {
                 try await self.batteryService.cancelOverride()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !self.chargeManager.hasActiveOverride else { return }
                 self.chargeManager.forceSyncSettings() // Resync defaults to daemon
                 self.batteryService.scheduleSinglePoll()
             } catch {
@@ -170,41 +203,72 @@ class CalibrationManager {
                 // Production: 15%
                 if batteryPercentage <= 15 {
                     logger.info("Discharge step complete. Moving to charging step.")
-                    Defaults[.calibrationStatus] = .charging
                     try await batteryService.enablePowerAdapter()
                     try await batteryService.chargeToFull()
                     if Defaults[.manageMagSafeLED] {
                         try await batteryService.manageMagsafeLED(target: Defaults[.chargingMagSafeLEDState])
                     }
+                    lastAppliedStatus = .charging
+                    lastStepApplyDate = Date()
+                    suppressedStatusEvaluation = .charging
+                    Defaults[.calibrationStatus] = .charging
+                    batteryService.scheduleSinglePoll()
                 } else {
-                    // Ensure it's discharging
-                    try await batteryService.disablePowerAdapter()
-                    if Defaults[.manageMagSafeLED] {
-                        try await batteryService.manageMagsafeLED(target: Defaults[.dischargingMagSafeLEDState])
+                    let now = Date()
+                    let shouldApply = lastAppliedStatus != .discharging ||
+                        lastStepApplyDate == nil ||
+                        now.timeIntervalSince(lastStepApplyDate ?? .distantPast) >= 30
+                    if shouldApply {
+                        // Ensure it's discharging
+                        try await batteryService.disablePowerAdapter()
+                        if Defaults[.manageMagSafeLED] {
+                            try await batteryService.manageMagsafeLED(target: Defaults[.dischargingMagSafeLEDState])
+                        }
+                        let isTransition = lastAppliedStatus != .discharging
+                        lastAppliedStatus = .discharging
+                        lastStepApplyDate = now
+                        if isTransition {
+                            batteryService.scheduleSinglePoll()
+                        }
                     }
                 }
-                batteryService.scheduleSinglePoll()
             case .charging:
                 let batteryPercentage = Defaults[.useHardwarePercentage] ? metrics.hardwareBatteryPercentage : metrics.batteryPercentage
                 // Production: 100%
                 if batteryPercentage >= 100 {
                     logger.info("Charging step complete. Moving to resting step.")
-                    lastRestingStepApplyDate = Date()
-                    Defaults[.calibrationStatus] = .resting
-                    Defaults[.calibrationStepStartTime] = Date()
                     // Keep it resting at 100% using adapter power
                     try await batteryService.disableCharging()
                     if Defaults[.manageMagSafeLED] {
                         try await batteryService.manageMagsafeLED(target: Defaults[.pausedMagSafeLEDState])
                     }
+                    let now = Date()
+                    lastRestingStepApplyDate = now
+                    lastAppliedStatus = .resting
+                    lastStepApplyDate = now
+                    suppressedStatusEvaluation = .resting
+                    Defaults[.calibrationStepStartTime] = now
+                    Defaults[.calibrationStatus] = .resting
+                    batteryService.scheduleSinglePoll()
                 } else {
-                    // Ensure it's charging
-                    try await batteryService.chargeToFull()
-                    if Defaults[.manageMagSafeLED] {
-                        try await batteryService.manageMagsafeLED(target: Defaults[.chargingMagSafeLEDState])
+                    let now = Date()
+                    let shouldApply = lastAppliedStatus != .charging ||
+                        lastStepApplyDate == nil ||
+                        now.timeIntervalSince(lastStepApplyDate ?? .distantPast) >= 30
+                    if shouldApply {
+                        // Ensure it's charging
+                        try await batteryService.chargeToFull()
+                        if Defaults[.manageMagSafeLED] {
+                            try await batteryService.manageMagsafeLED(target: Defaults[.chargingMagSafeLEDState])
+                        }
+                        let isTransition = lastAppliedStatus != .charging
+                        lastAppliedStatus = .charging
+                        lastStepApplyDate = now
+                        if isTransition {
+                            batteryService.scheduleSinglePoll()
+                        }
                     }
                 }
-                batteryService.scheduleSinglePoll()
             case .resting:
                 guard let startTime = Defaults[.calibrationStepStartTime] else {
                     Defaults[.calibrationStepStartTime] = Date()
@@ -300,34 +364,40 @@ class CalibrationManager {
     }
 
     private func requestCalibrationPermission() {
-        let alert = NSAlert()
-        alert.icon = NSImage(named: "AppIcon")
-        alert.messageText = String(localized: "Battery Calibration Due")
-        let percentText = 15.formattedPercentage
-        alert.informativeText = String(
-            localized: "It's time for your scheduled battery calibration. This will discharge your Mac to \(percentText) before recharging."
-        )
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: String(localized: "Start Now"))
-        alert.addButton(withTitle: String(localized: "Snooze (1 Day)"))
+        guard !isPresentingPermissionAlert else { return }
+        isPresentingPermissionAlert = true
 
-        alert.window.level = .screenSaver
-        alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        Task { @MainActor [weak self] in
+            defer { self?.isPresentingPermissionAlert = false }
+            guard let self else { return }
 
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-
-        NSSound.beep()
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            Defaults[.calibrationStatus] = .discharging
-        } else if response == .alertSecondButtonReturn {
-            Defaults[.calibrationSnoozeUntil] = Calendar.current.date(
-                byAdding: .day,
-                value: 1,
-                to: Date()
+            let alert = NSAlert()
+            alert.icon = NSImage(named: "AppIcon")
+            alert.messageText = String(localized: "Battery Calibration Due")
+            let percentText = 15.formattedPercentage
+            alert.informativeText = String(
+                localized: "It's time for your scheduled battery calibration. This will discharge your Mac to \(percentText) before recharging."
             )
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: String(localized: "Start Now"))
+            alert.addButton(withTitle: String(localized: "Snooze (1 Day)"))
+
+            alert.window.level = .screenSaver
+            alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+            NSApp.activate(ignoringOtherApps: true)
+            NSSound.beep()
+
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn {
+                self.startCalibration()
+            } else if response == .alertSecondButtonReturn {
+                Defaults[.calibrationSnoozeUntil] = Calendar.current.date(
+                    byAdding: .day,
+                    value: 1,
+                    to: Date()
+                )
+            }
         }
     }
 }

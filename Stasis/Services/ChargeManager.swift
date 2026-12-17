@@ -16,6 +16,7 @@ class ChargeManager {
     @ObservationIgnored private nonisolated(unsafe) var syncTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var actionTask: Task<Void, Never>?
     private var actionGeneration: UInt64 = 0
+    private var syncGeneration: UInt64 = 0
 
     private(set) var chargeLimitOverrideActive = false
     private(set) var forceDischargeActive = false
@@ -23,6 +24,10 @@ class ChargeManager {
     private(set) var daemonSyncError = false
     private(set) var daemonError: String?
     private var hasShownDaemonErrorAlert = false
+
+    var hasActiveOverride: Bool {
+        chargeLimitOverrideActive || forceDischargeActive || chargeToLimitActive
+    }
 
     private let logger = StasisLog(category: "ChargeManager")
 
@@ -54,6 +59,8 @@ class ChargeManager {
     }
 
     private func syncSettingsToDaemon() {
+        syncGeneration &+= 1
+        let generation = syncGeneration
         syncTask?.cancel()
         syncTask = nil
 
@@ -84,7 +91,11 @@ class ChargeManager {
         ]
 
         syncTask = Task { [weak self] in
-            defer { self?.syncTask = nil }
+            defer {
+                if self?.syncGeneration == generation {
+                    self?.syncTask = nil
+                }
+            }
             let maxRetries = 20
             for attempt in 1 ... maxRetries {
                 guard let self, !Task.isCancelled else { return }
@@ -121,25 +132,24 @@ class ChargeManager {
         guard !hasShownDaemonErrorAlert else { return }
         hasShownDaemonErrorAlert = true
 
-        let alert = NSAlert()
-        alert.icon = NSImage(named: "AppIcon")
-        alert.messageText = String(localized: "Background Helper Disconnected")
-        alert.informativeText = String(localized: "Stasis lost connection to its background helper. Please go to System Settings > General > Login Items, turn Stasis off and back on under 'Allow in the Background', and restart the app.")
-        alert.alertStyle = .critical
-        alert.addButton(withTitle: String(localized: "Open Settings"))
-        alert.addButton(withTitle: String(localized: "Dismiss"))
+        Task { @MainActor in
+            let alert = NSAlert()
+            alert.icon = NSImage(named: "AppIcon")
+            alert.messageText = String(localized: "Background Helper Disconnected")
+            alert.informativeText = String(localized: "Stasis lost connection to its background helper. Please go to System Settings > General > Login Items, turn Stasis off and back on under 'Allow in the Background', and restart the app.")
+            alert.alertStyle = .critical
+            alert.addButton(withTitle: String(localized: "Open Settings"))
+            alert.addButton(withTitle: String(localized: "Dismiss"))
 
-        alert.window.level = .screenSaver
-        alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            alert.window.level = .screenSaver
+            alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        DispatchQueue.main.async {
             NSApp.activate(ignoringOtherApps: true)
-        }
-
-        NSSound.beep()
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            SMAppService.openSystemSettingsLoginItems()
+            NSSound.beep()
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn {
+                SMAppService.openSystemSettingsLoginItems()
+            }
         }
     }
 

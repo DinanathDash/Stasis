@@ -87,10 +87,6 @@ class MenuViewModel {
     private var currentTrendMinutes: Int?
     private var stableOutputPorts: [OutputPortPower] = []
     private var outputPortsHoldUntil: Date = .distantPast
-
-    private var lastAdapterConnected: Bool = false
-    private var isChargingHoldUntil: Date = .distantPast
-    private var stableIsCharging: Bool = false
     private var lastEnergyCalculationTime: Date?
     private var sessionEnergyAccumulatedWh: Double = 0
     private var disconnectTime: Date?
@@ -110,30 +106,39 @@ class MenuViewModel {
     }
 
     private func startObservingMetrics() {
+        let batteryService = self.batteryService
         metricsObservation = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                self.updateFormattedValues(
-                    from: self.batteryService.metrics,
-                    adapter: self.batteryService.adapterMetrics
-                )
-                let gate = ObservationGate()
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        gate.store(continuation)
-                        withObservationTracking {
-                            _ = self.batteryService.metrics
-                            _ = self.batteryService.adapterMetrics
-                        } onChange: {
-                            Task { @MainActor in
-                                gate.resume()
-                            }
-                        }
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.updateFormattedValues(
+                        from: batteryService.metrics,
+                        adapter: batteryService.adapterMetrics
+                    )
+                    return true
+                }()
+                guard isAlive else { return }
+                await Self.waitForMetricsChange(on: batteryService)
+            }
+        }
+    }
+
+    private static func waitForMetricsChange(on batteryService: BatteryService) async {
+        let gate = ObservationGate()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                gate.store(continuation)
+                withObservationTracking {
+                    _ = batteryService.metrics
+                    _ = batteryService.adapterMetrics
+                } onChange: {
+                    Task { @MainActor in
+                        gate.resume()
                     }
-                } onCancel: {
-                    gate.resume()
                 }
             }
+        } onCancel: {
+            gate.resume()
         }
     }
 
@@ -240,26 +245,9 @@ class MenuViewModel {
         from metrics: BatteryMetrics,
         adapter: AdapterMetrics
     ) {
-        var safeMetrics = metrics
+        let safeMetrics = metrics
         let now = Date()
-
-        // Rely on SMC battery power instead of IOKit's lagging flag to determine true charging state.
-        let physicallyCharging = metrics.batteryPower > 0.05
-
         let logicallyPluggedIn = safeMetrics.externalConnected
-
-        if logicallyPluggedIn && !lastAdapterConnected {
-            isChargingHoldUntil = now.addingTimeInterval(5.0)
-            stableIsCharging = true
-        } else if physicallyCharging {
-            isChargingHoldUntil = now.addingTimeInterval(2.0)
-            stableIsCharging = true
-        } else if now >= isChargingHoldUntil {
-            stableIsCharging = false
-        }
-
-        lastAdapterConnected = logicallyPluggedIn
-        safeMetrics.isCharging = stableIsCharging
 
         let useHardware = Defaults[.useHardwarePercentage]
         let percentage =
@@ -519,7 +507,7 @@ class MenuViewModel {
     ) -> PowerSource {
         guard battery.externalConnected else { return .battery }
 
-        if battery.batteryPower >= 0 {
+        if battery.batteryPower >= -0.5 {
             return .acAdapter
         } else {
             return .both
