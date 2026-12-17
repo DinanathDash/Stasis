@@ -4,175 +4,186 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AboutSettingsView: View {
+    var scrollRequest: SettingsScrollRequest? = nil
     @Environment(\.openURL) private var openURL
     @ObservedObject private var updaterManager = UpdaterManager.shared
     @State private var isExportingLogs: Bool = false
 
-    init() {}
+    init(scrollRequest: SettingsScrollRequest? = nil) {
+        self.scrollRequest = scrollRequest
+    }
 
     var body: some View {
-        Form {
-            Section("About Stasis") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Stasis")
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                    Text("Battery and charging control for MacBook.")
-                        .foregroundStyle(.secondary)
-
-                    if let versionText {
-                        Text(versionText)
-                            .font(.callout)
+        ScrollViewReader { proxy in
+            Form {
+                Section("About Stasis") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Stasis")
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                        Text("Battery and charging control for MacBook.")
                             .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
 
-            Section("Developer") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Dinanath Dash")
-                        .fontWeight(.medium)
-                    Text(
-                        "Originally forked from an open-source base, then developed further with new features."
-                    )
-                    .foregroundStyle(.secondary)
-                    Text(
-                        "Built with a focus on practical battery health and charging workflows."
-                    )
-                    .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
-            }
-
-            Section("Community") {
-                HStack(spacing: 16) {
-                    Button {
-                        openURL(
-                            URL(
-                                string:
-                                "https://github.com/DinanathDash/Stasis/issues/new?template=bug_report.yml"
-                            )!
-                        )
-                    } label: {
-                        Label("Report a bug", systemImage: "ant")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        openURL(
-                            URL(
-                                string:
-                                "https://github.com/DinanathDash/Stasis/issues/new?template=feature_request.yml"
-                            )!
-                        )
-                    } label: {
-                        Label("Request a feature", systemImage: "lightbulb")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        openURL(
-                            URL(
-                                string: "https://github.com/DinanathDash/Stasis"
-                            )!
-                        )
-                    } label: {
-                        Label {
-                            Text("View on GitHub")
-                        } icon: {
-                            Image("GitHubMark")
-                                .renderingMode(.template)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 12, height: 12)
+                        if let versionText {
+                            Text(versionText)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    .buttonStyle(.bordered)
+                    .padding(.vertical, 2)
                 }
-                .listRowBackground(Color.clear)
-            }
+                .id(SettingsSectionID.aboutApp)
 
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Diagnostic Logs")
+                Section("Developer") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Dinanath Dash")
                             .fontWeight(.medium)
-                        Text("Export logs or reveal the log directory in Finder.")
+                        Text(
+                            "Originally forked from an open-source base, then developed further with new features."
+                        )
+                        .foregroundStyle(.secondary)
+                        Text(
+                            "Built with a focus on practical battery health and charging workflows."
+                        )
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+                .id(SettingsSectionID.aboutDeveloper)
+
+                Section("Community") {
+                    HStack(spacing: 16) {
+                        Button {
+                            openURL(
+                                URL(
+                                    string:
+                                    "https://github.com/DinanathDash/Stasis/issues/new?template=bug_report.yml"
+                                )!
+                            )
+                        } label: {
+                            Label("Report a bug", systemImage: "ant")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            openURL(
+                                URL(
+                                    string:
+                                    "https://github.com/DinanathDash/Stasis/issues/new?template=feature_request.yml"
+                                )!
+                            )
+                        } label: {
+                            Label("Request a feature", systemImage: "lightbulb")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            openURL(
+                                URL(
+                                    string: "https://github.com/DinanathDash/Stasis"
+                                )!
+                            )
+                        } label: {
+                            Label {
+                                Text("View on GitHub")
+                            } icon: {
+                                Image("GitHubMark")
+                                    .renderingMode(.template)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 12, height: 12)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                .id(SettingsSectionID.aboutCommunity)
+
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Diagnostic Logs")
+                                .fontWeight(.medium)
+                            Text("Export logs or reveal the log directory in Finder.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Button(isExportingLogs ? String(localized: "Exporting…") : String(localized: "Export…")) {
+                                exportLogs()
+                            }
+                            .disabled(isExportingLogs)
+
+                            Button(String(localized: "Reveal")) {
+                                StasisLogExporter.revealInFinder()
+                            }
+                        }
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Diagnostics")
+                        Text("Helpful for troubleshooting and attaching to bug reports.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    HStack(spacing: 8) {
-                        Button(isExportingLogs ? String(localized: "Exporting…") : String(localized: "Export…")) {
-                            exportLogs()
-                        }
-                        .disabled(isExportingLogs)
+                }
+                .id(SettingsSectionID.aboutDiagnostics)
 
-                        Button(String(localized: "Reveal")) {
-                            StasisLogExporter.revealInFinder()
-                        }
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { updaterManager.automaticallyChecksForUpdates },
+                        set: { updaterManager.automaticallyChecksForUpdates = $0 }
+                    )) {
+                        Text("Automatically check for updates")
+                    }
+
+                    Picker("Check frequency", selection: Binding(
+                        get: { updaterManager.updateCheckInterval },
+                        set: { updaterManager.updateCheckInterval = $0 }
+                    )) {
+                        Text("Daily").tag(TimeInterval(86400))
+                        Text("Weekly").tag(TimeInterval(604_800))
+                        Text("Monthly").tag(TimeInterval(2_592_000))
+                    }
+                    .disabled(!updaterManager.automaticallyChecksForUpdates)
+
+                    Picker(
+                        "When updates are found",
+                        selection: Binding(
+                            get: { updaterManager.automaticallyDownloadsUpdates },
+                            set: { updaterManager.automaticallyDownloadsUpdates = $0 }
+                        )
+                    ) {
+                        Text("Notify only").tag(false)
+                        Text("Auto-download").tag(true)
+                    }
+                    .disabled(!updaterManager.automaticallyChecksForUpdates)
+
+                    Button("Check for updates now") {
+                        updaterManager.checkForUpdates()
+                    }
+                    .disabled(!updaterManager.canCheckForUpdates)
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Updates")
+                        Text("Stasis uses Sparkle to handle automatic updates.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
-            } header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Diagnostics")
-                    Text("Helpful for troubleshooting and attaching to bug reports.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                .id(SettingsSectionID.aboutUpdates)
             }
-
-            Section {
-                Toggle(isOn: Binding(
-                    get: { updaterManager.automaticallyChecksForUpdates },
-                    set: { updaterManager.automaticallyChecksForUpdates = $0 }
-                )) {
-                    Text("Automatically check for updates")
-                }
-
-                Picker("Check frequency", selection: Binding(
-                    get: { updaterManager.updateCheckInterval },
-                    set: { updaterManager.updateCheckInterval = $0 }
-                )) {
-                    Text("Daily").tag(TimeInterval(86400))
-                    Text("Weekly").tag(TimeInterval(604_800))
-                    Text("Monthly").tag(TimeInterval(2_592_000))
-                }
-                .disabled(!updaterManager.automaticallyChecksForUpdates)
-
-                Picker(
-                    "When updates are found",
-                    selection: Binding(
-                        get: { updaterManager.automaticallyDownloadsUpdates },
-                        set: { updaterManager.automaticallyDownloadsUpdates = $0 }
-                    )
-                ) {
-                    Text("Notify only").tag(false)
-                    Text("Auto-download").tag(true)
-                }
-                .disabled(!updaterManager.automaticallyChecksForUpdates)
-
-                Button("Check for updates now") {
-                    updaterManager.checkForUpdates()
-                }
-                .disabled(!updaterManager.canCheckForUpdates)
-            } header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Updates")
-                    Text("Stasis uses Sparkle to handle automatic updates.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, 4, for: .scrollContent)
+            .scrollEdgeEffectStyleSoftIfAvailable()
+            .settingsScrollSync(scrollRequest, using: proxy)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .contentMargins(.top, 4, for: .scrollContent)
-        .scrollEdgeEffectStyleSoftIfAvailable()
     }
 
     private var versionText: String? {

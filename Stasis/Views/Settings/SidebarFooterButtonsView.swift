@@ -50,58 +50,54 @@ struct SidebarBottomButtonsView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button {
+            bottomButton(
+                imageName: "SidebarIconLanguage",
+                helpText: "Change display language...",
+                accessibilityLabel: "Language"
+            ) {
                 showLanguageDialog = true
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color.primary.opacity(0.08))
-                        .frame(width: 28, height: 28)
-                    Image(systemName: "globe")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.cyan)
-                }
-                .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .help("Change display language...")
 
-            Button {
+            bottomButton(
+                imageName: "SidebarIconPermission",
+                helpText: "Manage privileged helper daemon...",
+                accessibilityLabel: "Manage privileged helper daemon..."
+            ) {
                 showHelperDialog = true
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color.primary.opacity(0.08))
-                        .frame(width: 28, height: 28)
-                    Image(systemName: "shield")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.orange)
-                }
-                .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .help("Manage privileged helper daemon...")
 
-            Button {
+            bottomButton(
+                imageName: "SidebarIconReset",
+                helpText: "Reset all preferences",
+                accessibilityLabel: "Reset"
+            ) {
                 presentResetAlert()
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color.primary.opacity(0.08))
-                        .frame(width: 28, height: 28)
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.red)
-                }
-                .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .help("Reset all preferences")
 
             Spacer()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    private func bottomButton(
+        imageName: String,
+        helpText: LocalizedStringKey,
+        accessibilityLabel: LocalizedStringKey,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(imageName)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     private func presentResetAlert() {

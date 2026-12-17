@@ -292,6 +292,7 @@
 			buildPhases = (
 				A68B3E082F19AB4B00F115E4 /* Sources */,
 				A68B3E092F19AB4B00F115E4 /* Frameworks */,
+				D9000000000000000000000E /* Sync Icon Composer Icons */,
 				A68B3E0A2F19AB4B00F115E4 /* Resources */,
 				A68B3E2E2F19ABCB00F115E4 /* Embed XPC Services */,
 				A6E6D7332F3A00000069CF9F /* Copy Helper Tools */,
@@ -501,6 +502,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "mkdir -p \"${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchDaemons\"\ncp \"${SRCROOT}/ChargingHelper/com.dinanathdash.stasis.charging-helper.plist\" \"${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchDaemons/\"\n";
+		};
+		D9000000000000000000000E /* Sync Icon Composer Icons */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Sync Icon Composer Icons";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/sync_icons.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
