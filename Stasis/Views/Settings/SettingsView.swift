@@ -339,13 +339,98 @@ nonisolated enum SettingsSearchCatalog {
         )
     ]
 
+    private struct IndexedTopic: Sendable {
+        let topic: SettingsTopic
+        let searchableStrings: [String]
+    }
+
+    private struct IndexedTab: Sendable {
+        let tab: SettingsTab
+        let searchableStrings: [String]
+    }
+
+    private static let cachedIndexedTopics: [IndexedTopic] = allTopics.map { topic in
+        let localize: (String) -> String = { String(localized: String.LocalizationValue($0)) }
+        let strings = [topic.titleKey, localize(topic.titleKey), topic.tab.rawValue, localize(topic.tab.rawValue)]
+            + topic.keywords
+            + topic.keywords.map(localize)
+        return IndexedTopic(topic: topic, searchableStrings: strings)
+    }
+
+    private static let cachedIndexedTabs: [IndexedTab] = SettingsTab.allCases.map { tab in
+        let localize: (String) -> String = { String(localized: String.LocalizationValue($0)) }
+        return IndexedTab(tab: tab, searchableStrings: [tab.rawValue, localize(tab.rawValue)])
+    }
+
+    struct SearchResults: Equatable, Sendable {
+        let visibleTabs: [SettingsTab]
+        let topicsByTab: [SettingsTab: [SettingsTopic]]
+
+        func topics(for tab: SettingsTab) -> [SettingsTopic] {
+            topicsByTab[tab] ?? []
+        }
+    }
+
+    static func search(matching query: String, capabilities: DeviceCapabilities) -> SearchResults {
+        let tokens = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard !tokens.isEmpty else {
+            return SearchResults(visibleTabs: SettingsTab.allCases, topicsByTab: [:])
+        }
+
+        var topicsByTab: [SettingsTab: [SettingsTopic]] = [:]
+        for indexed in cachedIndexedTopics where indexed.topic.isAvailable(for: capabilities) {
+            let matched = tokens.allSatisfy { token in
+                indexed.searchableStrings.contains { $0.localizedCaseInsensitiveContains(token) }
+            }
+            if matched {
+                topicsByTab[indexed.topic.tab, default: []].append(indexed.topic)
+            }
+        }
+
+        let visibleTabs = cachedIndexedTabs.compactMap { indexedTab -> SettingsTab? in
+            let tabMatches = tokens.allSatisfy { token in
+                indexedTab.searchableStrings.contains { $0.localizedCaseInsensitiveContains(token) }
+            }
+            if tabMatches || !(topicsByTab[indexedTab.tab]?.isEmpty ?? true) {
+                return indexedTab.tab
+            }
+            return nil
+        }
+
+        return SearchResults(visibleTabs: visibleTabs, topicsByTab: topicsByTab)
+    }
+
     static func topics(
         matching query: String,
         in tab: SettingsTab? = nil,
         capabilities: DeviceCapabilities,
-        localize: (String) -> String = { String(localized: String.LocalizationValue($0)) }
+        localize: ((String) -> String)? = nil
     ) -> [SettingsTopic] {
-        allTopics.filter { topic in
+        guard let localize else {
+            let tokens = query
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(whereSeparator: \.isWhitespace)
+                .map(String.init)
+            return cachedIndexedTopics.compactMap { indexed in
+                if let tab, indexed.topic.tab != tab {
+                    return nil
+                }
+                guard indexed.topic.isAvailable(for: capabilities) else {
+                    return nil
+                }
+                guard tokens.isEmpty || tokens.allSatisfy({ token in
+                    indexed.searchableStrings.contains { $0.localizedCaseInsensitiveContains(token) }
+                }) else {
+                    return nil
+                }
+                return indexed.topic
+            }
+        }
+
+        return allTopics.filter { topic in
             if let tab, topic.tab != tab {
                 return false
             }
@@ -359,8 +444,12 @@ nonisolated enum SettingsSearchCatalog {
     static func tabs(
         matching query: String,
         capabilities: DeviceCapabilities,
-        localize: (String) -> String = { String(localized: String.LocalizationValue($0)) }
+        localize: ((String) -> String)? = nil
     ) -> [SettingsTab] {
+        guard let localize else {
+            return search(matching: query, capabilities: capabilities).visibleTabs
+        }
+
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return SettingsTab.allCases }
 
@@ -388,12 +477,14 @@ struct SettingsView: View {
     @State private var showLanguageDialog = false
     @State private var showHelperDialog = false
     @State private var searchText = ""
+    @State private var searchResults: SettingsSearchCatalog.SearchResults
     @State private var scrollRequest: SettingsScrollRequest?
     @State private var pendingTopicSelection: SettingsSectionID?
 
     private let capabilities: DeviceCapabilities
     init(capabilities: DeviceCapabilities) {
         self.capabilities = capabilities
+        _searchResults = State(initialValue: SettingsSearchCatalog.search(matching: "", capabilities: capabilities))
     }
 
     private var trimmedQuery: String {
@@ -401,7 +492,7 @@ struct SettingsView: View {
     }
 
     private var visibleTabs: [SettingsTab] {
-        SettingsSearchCatalog.tabs(matching: trimmedQuery, capabilities: capabilities)
+        searchResults.visibleTabs
     }
 
     var body: some View {
@@ -423,7 +514,7 @@ struct SettingsView: View {
                             .tag(tab)
 
                         if !trimmedQuery.isEmpty {
-                            ForEach(matchingTopics(for: tab)) { topic in
+                            ForEach(searchResults.topics(for: tab)) { topic in
                                 topicRow(topic)
                             }
                         }
@@ -437,7 +528,7 @@ struct SettingsView: View {
             .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
             .onSubmit(of: .search) {
                 if let firstTab = visibleTabs.first {
-                    if let firstTopic = matchingTopics(for: firstTab).first {
+                    if let firstTopic = searchResults.topics(for: firstTab).first {
                         selectTopic(firstTopic)
                     } else {
                         selectedTab = firstTab
@@ -497,32 +588,35 @@ struct SettingsView: View {
             }
         }
         .onChange(of: selectedTab) { _, newTab in
-            recordNavigation()
+            if isHistoryNavigation {
+                isHistoryNavigation = false
+            } else {
+                recordNavigation()
+            }
             if let pending = pendingTopicSelection {
                 pendingTopicSelection = nil
                 scrollRequest = SettingsScrollRequest(sectionID: pending)
-            } else if !trimmedQuery.isEmpty, let firstTopic = matchingTopics(for: newTab).first {
+            } else if !trimmedQuery.isEmpty, let firstTopic = searchResults.topics(for: newTab).first {
                 scrollRequest = SettingsScrollRequest(sectionID: firstTopic.id)
             }
         }
-        .onChange(of: visibleTabs) { _, tabs in
-            guard !trimmedQuery.isEmpty, let firstTab = tabs.first else { return }
-            if !tabs.contains(selectedTab) {
-                if let firstTopic = matchingTopics(for: firstTab).first {
-                    pendingTopicSelection = firstTopic.id
-                }
-                selectedTab = firstTab
-            } else if let firstTopic = matchingTopics(for: selectedTab).first {
-                scrollRequest = SettingsScrollRequest(sectionID: firstTopic.id)
-            }
-        }
-        .onChange(of: searchText) { _, _ in
-            if trimmedQuery.isEmpty {
+        .onChange(of: searchText) { _, newQuery in
+            let nextResults = SettingsSearchCatalog.search(matching: newQuery, capabilities: capabilities)
+            searchResults = nextResults
+
+            let trimmed = newQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
                 scrollRequest = nil
                 pendingTopicSelection = nil
-            } else if visibleTabs.contains(selectedTab),
-                      let firstTopic = matchingTopics(for: selectedTab).first {
-                scrollRequest = SettingsScrollRequest(sectionID: firstTopic.id)
+            } else if let firstTab = nextResults.visibleTabs.first {
+                if !nextResults.visibleTabs.contains(selectedTab) {
+                    if let firstTopic = nextResults.topics(for: firstTab).first {
+                        pendingTopicSelection = firstTopic.id
+                    }
+                    selectedTab = firstTab
+                } else if let firstTopic = nextResults.topics(for: selectedTab).first {
+                    scrollRequest = SettingsScrollRequest(sectionID: firstTopic.id)
+                }
             }
         }
     }
@@ -562,14 +656,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    private func matchingTopics(for tab: SettingsTab) -> [SettingsTopic] {
-        SettingsSearchCatalog.topics(
-            matching: trimmedQuery,
-            in: tab,
-            capabilities: capabilities
-        )
-    }
-
     private func selectTopic(_ topic: SettingsTopic) {
         if selectedTab != topic.tab {
             pendingTopicSelection = topic.id
@@ -589,22 +675,25 @@ struct SettingsView: View {
 
     private func goBack() {
         guard canGoBack else { return }
-        isHistoryNavigation = true
         historyIndex -= 1
-        selectedTab = navigationHistory[historyIndex]
-        DispatchQueue.main.async { isHistoryNavigation = false }
+        let targetTab = navigationHistory[historyIndex]
+        if selectedTab != targetTab {
+            isHistoryNavigation = true
+            selectedTab = targetTab
+        }
     }
 
     private func goForward() {
         guard canGoForward else { return }
-        isHistoryNavigation = true
         historyIndex += 1
-        selectedTab = navigationHistory[historyIndex]
-        DispatchQueue.main.async { isHistoryNavigation = false }
+        let targetTab = navigationHistory[historyIndex]
+        if selectedTab != targetTab {
+            isHistoryNavigation = true
+            selectedTab = targetTab
+        }
     }
 
     private func recordNavigation() {
-        guard !isHistoryNavigation else { return }
         let tab = selectedTab
         if navigationHistory.last == tab {
             return
@@ -642,20 +731,10 @@ extension View {
         _ request: SettingsScrollRequest?,
         using proxy: ScrollViewProxy
     ) -> some View {
-        onAppear {
-            scrollSettingsSection(request, using: proxy)
-        }
-        .onChange(of: request) { _, newValue in
-            scrollSettingsSection(newValue, using: proxy)
-        }
-    }
-
-    private func scrollSettingsSection(
-        _ request: SettingsScrollRequest?,
-        using proxy: ScrollViewProxy
-    ) {
-        guard let sectionID = request?.sectionID else { return }
-        DispatchQueue.main.async {
+        task(id: request) {
+            guard let sectionID = request?.sectionID else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.2)) {
                 proxy.scrollTo(sectionID, anchor: .top)
             }

@@ -8,6 +8,7 @@ struct AboutSettingsView: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject private var updaterManager = UpdaterManager.shared
     @State private var isExportingLogs: Bool = false
+    @State private var exportTask: Task<Void, Never>?
 
     init(scrollRequest: SettingsScrollRequest? = nil) {
         self.scrollRequest = scrollRequest
@@ -184,6 +185,10 @@ struct AboutSettingsView: View {
             .scrollEdgeEffectStyleSoftIfAvailable()
             .settingsScrollSync(scrollRequest, using: proxy)
         }
+        .onDisappear {
+            exportTask?.cancel()
+            exportTask = nil
+        }
     }
 
     private var versionText: String? {
@@ -199,14 +204,20 @@ struct AboutSettingsView: View {
     }
 
     private func exportLogs() {
+        guard !isExportingLogs else { return }
         isExportingLogs = true
-        Task {
-            defer { isExportingLogs = false }
+        exportTask?.cancel()
+        exportTask = Task {
+            defer {
+                isExportingLogs = false
+                exportTask = nil
+            }
             do {
                 let tempZipURL = try await StasisLogExporter.exportLogs()
                 defer {
                     try? FileManager.default.removeItem(at: tempZipURL)
                 }
+                try Task.checkCancellation()
 
                 let panel = NSSavePanel()
                 panel.title = String(localized: "Export Stasis Logs")
@@ -215,12 +226,16 @@ struct AboutSettingsView: View {
                 panel.canCreateDirectories = true
 
                 if panel.runModal() == .OK, let destinationURL = panel.url {
-                    let fileManager = FileManager.default
-                    if fileManager.fileExists(atPath: destinationURL.path) {
-                        try fileManager.removeItem(at: destinationURL)
-                    }
-                    try fileManager.copyItem(at: tempZipURL, to: destinationURL)
+                    try await Task.detached(priority: .userInitiated) {
+                        let fileManager = FileManager.default
+                        if fileManager.fileExists(atPath: destinationURL.path) {
+                            try fileManager.removeItem(at: destinationURL)
+                        }
+                        try fileManager.copyItem(at: tempZipURL, to: destinationURL)
+                    }.value
                 }
+            } catch is CancellationError {
+                return
             } catch {
                 StasisLogger.error("Failed to export logs: \(error.localizedDescription)")
                 NSAlert.show(

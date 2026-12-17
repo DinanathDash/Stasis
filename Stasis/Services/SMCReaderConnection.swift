@@ -3,12 +3,12 @@ import os.log
 
 @MainActor
 class SMCReaderConnection {
-    private var connection: NSXPCConnection?
+    private nonisolated(unsafe) var connection: NSXPCConnection?
     private let serviceName: String
     private let logger = StasisLog(category: "SMCReaderConnection")
 
     private var reconnectAttempts = 0
-    private var reconnectTask: Task<Void, Never>?
+    private nonisolated(unsafe) var reconnectTask: Task<Void, Never>?
     private static let maxReconnectAttempts = 5
     private static let baseReconnectDelay: TimeInterval = 1.0
 
@@ -22,9 +22,16 @@ class SMCReaderConnection {
             as? HelperProtocol
     }
 
-    func connect() {
+    func markHealthy() {
+        reconnectAttempts = 0
+    }
+
+    func connect(resetBackoff: Bool = true) {
+        if resetBackoff {
+            reconnectAttempts = 0
+        }
         logger.info("Setting up XPC connection to \(self.serviceName)")
-        disconnect()
+        disconnect(resetBackoff: false)
         let newConnection = NSXPCConnection(serviceName: serviceName)
         newConnection.remoteObjectInterface = NSXPCInterface(
             with: HelperProtocol.self
@@ -52,7 +59,6 @@ class SMCReaderConnection {
 
         newConnection.resume()
         connection = newConnection
-        reconnectAttempts = 0
         logger.info("XPC connection resumed")
     }
 
@@ -73,16 +79,28 @@ class SMCReaderConnection {
         )
 
         reconnectTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                return
+            }
             guard !Task.isCancelled else { return }
-            self?.connect()
+            self?.connect(resetBackoff: false)
         }
     }
 
-    func disconnect() {
+    func disconnect(resetBackoff: Bool = true) {
         reconnectTask?.cancel()
         reconnectTask = nil
         connection?.invalidate()
         connection = nil
+        if resetBackoff {
+            reconnectAttempts = 0
+        }
+    }
+
+    deinit {
+        reconnectTask?.cancel()
+        connection?.invalidate()
     }
 }

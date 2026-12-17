@@ -54,7 +54,7 @@ class NotchWindow: NSPanel {
         let hosting = NSHostingView(rootView:
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hosting.autoresizingMask = [.width, .height]
         contentView = hosting
 
         alphaValue = 1
@@ -80,7 +80,7 @@ class NotchWindow: NSPanel {
         let hosting = NSHostingView(rootView:
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hosting.autoresizingMask = [.width, .height]
         contentView = hosting
 
         alphaValue = 1

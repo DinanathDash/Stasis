@@ -225,6 +225,7 @@ enum ChargingPowerState {
                 return (true, nil)
             } catch {
                 logger.error("Failed to disable power adapter (Hybrid): \(error.localizedDescription)")
+                return (false, "Failed to disable power adapter: \(error.localizedDescription)")
             }
         }
 
@@ -277,6 +278,7 @@ enum ChargingPowerState {
                 return (true, nil)
             } catch {
                 logger.error("Failed to enable power adapter (Hybrid): \(error.localizedDescription)")
+                return (false, "Failed to enable power adapter: \(error.localizedDescription)")
             }
         }
 
@@ -334,6 +336,8 @@ enum ChargingPowerState {
     }
 
     static func restoreDefaults() {
+        heatProtectionActive = false
+
         // ── macOS 27: Restore original PowerUI limit via journal ─────────────────
         if nativeMode, let session = nativeSession {
             do {
@@ -344,9 +348,30 @@ enum ChargingPowerState {
             }
         }
 
-        // ── Legacy macOS 26: uninhibit charging + disable force discharge ─────────
-        _ = enableCharging()
-        _ = enablePowerAdapter()
+        // Disable force discharge & charging inhibit directly without calling
+        // enableCharging()/enablePowerAdapter(), which would re-assert PowerUI
+        // pause ceilings or re-trigger sleep prevention via syncSleepState().
+        if let battery {
+            if battery.capabilities.forceDischargeControl {
+                do {
+                    try battery.setForceDischarging(false)
+                } catch {
+                    logger.error("Failed to disable force discharging on restore: \(error.localizedDescription)")
+                }
+            }
+            if !nativeMode, battery.capabilities.inhibitChargeControl {
+                do {
+                    try battery.setChargingInhibited(false)
+                } catch {
+                    logger.error("Failed to re-enable charging on restore: \(error.localizedDescription)")
+                }
+            }
+        }
+
+        chargingDisabled = false
+        powerDisabled = false
+        GlobalSleep.forceRestore()
+        sleepDisabledByStasis = false
         _ = manageMagsafeLED(target: MagSafeLEDState.reset.rawValue)
     }
 }

@@ -3,6 +3,7 @@ import Defaults
 import SwiftUI
 
 enum AppRestartHelper {
+    @MainActor
     static func restartApp() {
         let url = Bundle.main.bundleURL
         let task = Process()
@@ -12,7 +13,8 @@ enum AppRestartHelper {
         task.standardError = FileHandle.nullDevice
         do {
             try task.run()
-            exit(0)
+            AppDelegate.isRestarting = true
+            NSApplication.shared.terminate(nil)
         } catch {
             StasisLogger.error("Failed to relaunch app: \(error.localizedDescription)")
         }

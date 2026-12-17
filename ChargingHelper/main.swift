@@ -16,10 +16,16 @@ do {
     exit(1)
 }
 
-class ServiceDelegate: NSObject, NSXPCListenerDelegate {
+final class ServiceDelegate: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     let helper: ChargingHelper
     private let connectionLock = NSLock()
     private var activeConnections = 0
+
+    private var activeConnectionCount: Int {
+        connectionLock.lock()
+        defer { connectionLock.unlock() }
+        return activeConnections
+    }
 
     init(helper: ChargingHelper) {
         self.helper = helper
@@ -80,7 +86,8 @@ class ServiceDelegate: NSObject, NSXPCListenerDelegate {
         activeConnections += 1
         connectionLock.unlock()
 
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self, self.activeConnectionCount > 0 else { return }
             ChargingPowerEvents.start()
         }
 
@@ -102,7 +109,8 @@ class ServiceDelegate: NSObject, NSXPCListenerDelegate {
             }
 
             logger.info("Last XPC connection invalidated. Resetting to safe defaults and stopping power events.")
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeConnectionCount == 0 else { return }
                 ChargingPowerState.restoreDefaults()
                 ChargingPowerEvents.stop()
             }
@@ -130,6 +138,7 @@ let termSource = DispatchSource.makeSignalSource(
     queue: DispatchQueue.main
 )
 termSource.setEventHandler {
+    listener.invalidate()
     ChargingPowerState.restoreDefaults()
     ChargingPowerEvents.stop()
     ChargingHelperLogger.flush()

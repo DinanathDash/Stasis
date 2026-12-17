@@ -8,64 +8,105 @@ enum ChargingHelperStatus {
     case installed
 }
 
-/// Resumes a `CheckedContinuation` at most once, guarding against concurrent XPC
-/// error handlers, reply blocks, or timeouts firing twice.
-private nonisolated final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+/// Thread-safe, cancellation-safe gate that resumes a `CheckedContinuation` at most once
+/// across XPC reply blocks, error handlers, timeouts, and task cancellation.
+private nonisolated final class XPCCallGate<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var isResumed = false
-    private let continuation: CheckedContinuation<T, Never>
+    private var continuation: CheckedContinuation<T, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var pendingValue: T?
+    private var isFinished = false
 
-    init(_ continuation: CheckedContinuation<T, Never>) {
+    func attach(_ continuation: CheckedContinuation<T, Never>, timeout: Duration, timeoutValue: T) {
+        lock.lock()
+        if isFinished, let pendingValue {
+            lock.unlock()
+            continuation.resume(returning: pendingValue)
+            return
+        }
         self.continuation = continuation
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: timeout)
+            } catch {
+                return
+            }
+            self?.finish(returning: timeoutValue)
+        }
+        self.timeoutTask = timer
+        lock.unlock()
     }
 
-    func resume(returning value: T) {
+    func finish(returning value: T) {
         lock.lock()
-        guard !isResumed else {
+        guard !isFinished else {
             lock.unlock()
             return
         }
-        isResumed = true
+        isFinished = true
+        pendingValue = value
+        let cont = continuation
+        let timer = timeoutTask
+        continuation = nil
+        timeoutTask = nil
         lock.unlock()
-        continuation.resume(returning: value)
+
+        timer?.cancel()
+        cont?.resume(returning: value)
     }
 }
 
-private nonisolated extension ResumeOnce where T == Void {
-    func resume() {
-        resume(returning: ())
-    }
-}
-
-private nonisolated final class ResumeThrowingOnce: @unchecked Sendable {
+private nonisolated final class XPCThrowingGate: @unchecked Sendable {
     private let lock = NSLock()
-    private var isResumed = false
-    private let continuation: CheckedContinuation<Void, Error>
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var timeoutTask: Task<Void, Never>?
+    private var pendingResult: Result<Void, Error>?
+    private var isFinished = false
 
-    init(_ continuation: CheckedContinuation<Void, Error>) {
+    func attach(_ continuation: CheckedContinuation<Void, Error>, timeout: Duration, timeoutError: Error) {
+        lock.lock()
+        if isFinished, let pendingResult {
+            lock.unlock()
+            continuation.resume(with: pendingResult)
+            return
+        }
         self.continuation = continuation
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: timeout)
+            } catch {
+                return
+            }
+            self?.finish(throwing: timeoutError)
+        }
+        self.timeoutTask = timer
+        lock.unlock()
     }
 
-    func resume() {
+    func finish() {
+        complete(with: .success(()))
+    }
+
+    func finish(throwing error: Error) {
+        complete(with: .failure(error))
+    }
+
+    private func complete(with result: Result<Void, Error>) {
         lock.lock()
-        guard !isResumed else {
+        guard !isFinished else {
             lock.unlock()
             return
         }
-        isResumed = true
+        isFinished = true
+        pendingResult = result
+        let cont = continuation
+        let timer = timeoutTask
+        continuation = nil
+        timeoutTask = nil
         lock.unlock()
-        continuation.resume()
-    }
 
-    func resume(throwing error: Error) {
-        lock.lock()
-        guard !isResumed else {
-            lock.unlock()
-            return
-        }
-        isResumed = true
-        lock.unlock()
-        continuation.resume(throwing: error)
+        timer?.cancel()
+        cont?.resume(with: result)
     }
 }
 
@@ -78,8 +119,9 @@ class ChargingHelperManager {
     private static let plistName = "com.dinanathdash.stasis.charging-helper.plist"
 
     private var service: SMAppService
-    private var connection: NSXPCConnection?
-    private var upgradeTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var connection: NSXPCConnection?
+    @ObservationIgnored private nonisolated(unsafe) var upgradeTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var livenessTask: Task<Void, Never>?
     private let logger = StasisLog(category: "ChargingHelperManager")
 
     private(set) var helperStatus: ChargingHelperStatus
@@ -95,6 +137,12 @@ class ChargingHelperManager {
         case .requiresApproval: helperStatus = .requiresApproval
         default: helperStatus = .notInstalled
         }
+    }
+
+    deinit {
+        upgradeTask?.cancel()
+        livenessTask?.cancel()
+        connection?.invalidate()
     }
 
     func install() throws {
@@ -125,27 +173,26 @@ class ChargingHelperManager {
         logger.info("Force upgrading charging helper daemon")
         upgradeTask?.cancel()
         disconnect()
-        try? service.unregister()
 
-        // IMPORTANT: backgroundtaskmanagementd (BTM) has a notorious bug on macOS 13+
-        // where it aggressively caches the code signature of the previous daemon.
-        // If we register() too quickly after unregister(), BTM will throw errSecCSReqFailed (-67028)
-        // because its cache is in a race condition.
-        // We MUST wait at least 1.0 second before registering the new one.
-        // To avoid blocking the main thread during app launch, we do this asynchronously.
+        let plistName = Self.plistName
         upgradeTask = Task { [weak self] in
             defer { self?.upgradeTask = nil }
             do {
-                try await Task.sleep(for: .seconds(1.5))
-                guard !Task.isCancelled else { return }
+                try await Task.detached(priority: .utility) {
+                    try? await SMAppService.daemon(plistName: plistName).unregister()
 
-                // Re-instantiate to clear internal SMAppService state
-                let newService = SMAppService.daemon(plistName: Self.plistName)
-                try newService.register()
+                    // IMPORTANT: backgroundtaskmanagementd (BTM) caches the previous daemon's
+                    // code signature and throws errSecCSReqFailed (-67028) if re-registered immediately.
+                    try await Task.sleep(for: .seconds(1.5))
+                    try Task.checkCancellation()
 
-                self?.service = newService
-                self?.logger.info("Force upgrade register successful")
-                self?.refreshStatus()
+                    try SMAppService.daemon(plistName: plistName).register()
+                }.value
+
+                guard let self, !Task.isCancelled else { return }
+                self.service = SMAppService.daemon(plistName: plistName)
+                self.logger.info("Force upgrade register successful")
+                self.refreshStatus()
             } catch is CancellationError {
                 return
             } catch {
@@ -159,17 +206,28 @@ class ChargingHelperManager {
         logger.info("Unregistering charging helper daemon")
         upgradeTask?.cancel()
         upgradeTask = nil
+        livenessTask?.cancel()
+        livenessTask = nil
+
         // Reset the SMC to its default state before uninstalling so the Mac isn't stuck at 80%
-        if let helper = getHelper(errorHandler: { _ in }) {
-            // Wait briefly for the reset to complete before we destroy the daemon, without
-            // blocking the main thread the way a DispatchSemaphore wait would.
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                let once = ResumeOnce(continuation)
-                helper.resetToDefaults { _, _ in once.resume() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    once.resume()
+        let resetGate = XPCCallGate<Bool>()
+        await withTaskCancellationHandler {
+            _ = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                resetGate.attach(continuation, timeout: .seconds(2), timeoutValue: true)
+
+                guard let helper = getHelper(errorHandler: { _ in
+                    resetGate.finish(returning: true)
+                }) else {
+                    resetGate.finish(returning: true)
+                    return
+                }
+
+                helper.resetToDefaults { _, _ in
+                    resetGate.finish(returning: true)
                 }
             }
+        } onCancel: {
+            resetGate.finish(returning: true)
         }
 
         disconnect()
@@ -185,8 +243,9 @@ class ChargingHelperManager {
         switch currentStatus {
         case .enabled:
             helperStatus = .installed
-            Task { [weak self] in
-                guard let self, !(await self.checkLiveness()) else { return }
+            livenessTask?.cancel()
+            livenessTask = Task { [weak self] in
+                guard let self, !(await self.checkLiveness()), !Task.isCancelled else { return }
                 self.logger.warning("Charging helper is registered but not responding")
             }
         case .requiresApproval: helperStatus = .requiresApproval
@@ -195,18 +254,24 @@ class ChargingHelperManager {
     }
 
     private func checkLiveness() async -> Bool {
-        return await withCheckedContinuation { continuation in
-            let once = ResumeOnce(continuation)
-            guard let helper = getHelper(errorHandler: { _ in
-                once.resume(returning: false)
-            }) else {
-                once.resume(returning: false)
-                return
-            }
+        let gate = XPCCallGate<Bool>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(3), timeoutValue: false)
 
-            helper.ping { success in
-                once.resume(returning: success)
+                guard let helper = getHelper(errorHandler: { _ in
+                    gate.finish(returning: false)
+                }) else {
+                    gate.finish(returning: false)
+                    return
+                }
+
+                helper.ping { success in
+                    gate.finish(returning: success)
+                }
             }
+        } onCancel: {
+            gate.finish(returning: false)
         }
     }
 
@@ -250,27 +315,48 @@ class ChargingHelperManager {
     }
 
     func disconnect() {
+        livenessTask?.cancel()
+        livenessTask = nil
         connection?.invalidate()
         connection = nil
     }
 
     func setLowPowerMode(_ enabled: Bool) async throws {
-        return try await withCheckedThrowingContinuation { continuation in
-            let once = ResumeThrowingOnce(continuation)
-            guard let helper = getHelper(errorHandler: { error in
-                once.resume(throwing: error)
-            }) else {
-                once.resume(throwing: NSError(domain: "ChargingHelperManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Helper not available"]))
-                return
-            }
+        let gate = XPCThrowingGate()
+        let timeoutError = NSError(
+            domain: "ChargingHelperManager",
+            code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "Timed out setting Low Power Mode"]
+        )
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.attach(continuation, timeout: .seconds(15), timeoutError: timeoutError)
 
-            helper.setLowPowerMode(enabled: enabled) { success, errorMessage in
-                if success {
-                    once.resume()
-                } else {
-                    once.resume(throwing: NSError(domain: "ChargingHelperManager", code: 2, userInfo: [NSLocalizedDescriptionKey: errorMessage ?? "Unknown error"]))
+                guard let helper = getHelper(errorHandler: { error in
+                    gate.finish(throwing: error)
+                }) else {
+                    gate.finish(throwing: NSError(
+                        domain: "ChargingHelperManager",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "Helper not available"]
+                    ))
+                    return
+                }
+
+                helper.setLowPowerMode(enabled: enabled) { success, errorMessage in
+                    if success {
+                        gate.finish()
+                    } else {
+                        gate.finish(throwing: NSError(
+                            domain: "ChargingHelperManager",
+                            code: 2,
+                            userInfo: [NSLocalizedDescriptionKey: errorMessage ?? "Unknown error"]
+                        ))
+                    }
                 }
             }
+        } onCancel: {
+            gate.finish(throwing: CancellationError())
         }
     }
 }

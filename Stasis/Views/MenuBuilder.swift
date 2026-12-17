@@ -311,12 +311,15 @@ class MenuBuilder {
                 SMAppService.openSystemSettingsLoginItems()
             }
         } catch {
-            let tip = String(localized: "Tip: Check System Settings -> General -> Login Items. Ensure Stasis is allowed to run in the background. If it is already on, try toggling it off and on again.")
-            NSAlert.show(
-                title: String(localized: "Failed to enable charging helper"),
-                message: "\(error.localizedDescription)\n\n\(tip)",
-                style: .warning
-            )
+            let errorMessage = error.localizedDescription
+            Task { @MainActor in
+                let tip = String(localized: "Tip: Check System Settings -> General -> Login Items. Ensure Stasis is allowed to run in the background. If it is already on, try toggling it off and on again.")
+                NSAlert.show(
+                    title: String(localized: "Failed to enable charging helper"),
+                    message: "\(errorMessage)\n\n\(tip)",
+                    style: .warning
+                )
+            }
         }
     }
 

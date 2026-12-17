@@ -2,6 +2,40 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+private nonisolated final class ResetProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    func run(_ process: Process) -> Bool {
+        lock.lock()
+        guard !cancelled else {
+            lock.unlock()
+            return false
+        }
+        self.process = process
+        do {
+            try process.run()
+            lock.unlock()
+            return true
+        } catch {
+            self.process = nil
+            lock.unlock()
+            return false
+        }
+    }
+
+    func terminate() {
+        lock.lock()
+        cancelled = true
+        let running = process
+        lock.unlock()
+        if let running, running.isRunning {
+            running.terminate()
+        }
+    }
+}
+
 enum AppResetHelper {
     @MainActor
     static func resetAllPreferences() async {
@@ -9,7 +43,7 @@ enum AppResetHelper {
         do {
             try await ChargingHelperManager.shared.uninstall()
         } catch {
-            print("Failed to uninstall charging helper: \(error)")
+            StasisLogger.error("Failed to uninstall charging helper: \(error.localizedDescription)")
         }
 
         // Disable launch at login and actively unregister to clear OS cache
@@ -21,25 +55,29 @@ enum AppResetHelper {
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
 
         // Reset system permissions (Accessibility, Background Items, etc.) to force OS cache flush
-        let tccProcess = Process()
-        tccProcess.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        tccProcess.arguments = ["reset", "All", bundleID]
-        tccProcess.standardOutput = FileHandle.nullDevice
-        tccProcess.standardError = FileHandle.nullDevice
-
+        let processBox = ResetProcessBox()
         await withTaskCancellationHandler {
             await Task.detached(priority: .userInitiated) {
-                do {
-                    try tccProcess.run()
-                    tccProcess.waitUntilExit()
-                } catch {
+                let tccProcess = Process()
+                tccProcess.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                tccProcess.arguments = ["reset", "All", bundleID]
+                tccProcess.standardOutput = FileHandle.nullDevice
+                tccProcess.standardError = FileHandle.nullDevice
+
+                let timeoutItem = DispatchWorkItem {
+                    processBox.terminate()
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: timeoutItem)
+
+                guard processBox.run(tccProcess) else {
+                    timeoutItem.cancel()
                     return
                 }
+                tccProcess.waitUntilExit()
+                timeoutItem.cancel()
             }.value
         } onCancel: {
-            if tccProcess.isRunning {
-                tccProcess.terminate()
-            }
+            processBox.terminate()
         }
     }
 }
@@ -47,6 +85,8 @@ enum AppResetHelper {
 struct SidebarBottomButtonsView: View {
     @Binding var showLanguageDialog: Bool
     @Binding var showHelperDialog: Bool
+    @State private var isResetting = false
+    @State private var resetTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -73,11 +113,16 @@ struct SidebarBottomButtonsView: View {
             ) {
                 presentResetAlert()
             }
+            .disabled(isResetting)
 
             Spacer()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .onDisappear {
+            resetTask?.cancel()
+            resetTask = nil
+        }
     }
 
     private func bottomButton(
@@ -101,6 +146,7 @@ struct SidebarBottomButtonsView: View {
     }
 
     private func presentResetAlert() {
+        guard !isResetting else { return }
         let alert = NSAlert()
         alert.icon = NSImage(named: "AppIcon")
         alert.messageText = String(localized: "Reset All Preferences?")
@@ -121,8 +167,14 @@ struct SidebarBottomButtonsView: View {
         NSSound.beep()
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
-            Task { @MainActor in
+            isResetting = true
+            resetTask = Task { @MainActor in
+                defer {
+                    isResetting = false
+                    resetTask = nil
+                }
                 await AppResetHelper.resetAllPreferences()
+                guard !Task.isCancelled else { return }
                 NSAlert.show(
                     title: String(localized: "Preferences Reset"),
                     message: String(localized: "All preferences have been successfully restored to their defaults. The app will now restart.")

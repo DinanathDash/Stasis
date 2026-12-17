@@ -5,13 +5,24 @@ public final class ChargingHelperLogger: @unchecked Sendable {
     public static let shared = ChargingHelperLogger()
 
     private let logURL = URL(fileURLWithPath: "/tmp/stasis-charging-helper.log")
+    private let maxFileSize: UInt64 = 2 * 1024 * 1024
     private let queue = DispatchQueue(label: "com.dinanathdash.stasis.charging-helper.logger", qos: .utility)
+    private var fileHandle: FileHandle?
+    private var currentFileSize: UInt64 = 0
     private let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         formatter.locale = Locale(identifier: "en_US_POSIX")
         return formatter
     }()
+
+    deinit {
+        let handle = fileHandle
+        queue.async {
+            try? handle?.synchronize()
+            try? handle?.close()
+        }
+    }
 
     public static func log(_ message: String) {
         shared.record(message: message)
@@ -41,26 +52,44 @@ public final class ChargingHelperLogger: @unchecked Sendable {
             let line = "[\(formattedDate)] [ChargingHelper] \(message)\n"
             fputs(line, stderr)
             guard let data = line.data(using: .utf8) else { return }
+            self.writeLog(data)
+        }
+    }
 
-            let fm = FileManager.default
-            if fm.fileExists(atPath: self.logURL.path) {
-                let size = ((try? fm.attributesOfItem(atPath: self.logURL.path)[.size]) as? UInt64) ?? 0
-                if size > 2 * 1024 * 1024 {
-                    try? fm.removeItem(at: self.logURL)
-                    try? data.write(to: self.logURL)
-                } else if let handle = try? FileHandle(forWritingTo: self.logURL) {
-                    handle.seekToEndOfFile()
-                    handle.write(data)
-                    try? handle.close()
-                }
-            } else {
-                try? data.write(to: self.logURL)
+    private func writeLog(_ data: Data) {
+        let fm = FileManager.default
+        if currentFileSize + UInt64(data.count) > maxFileSize {
+            try? fileHandle?.close()
+            fileHandle = nil
+            currentFileSize = 0
+            try? fm.removeItem(at: logURL)
+        }
+
+        if fileHandle == nil {
+            if !fm.fileExists(atPath: logURL.path) {
+                fm.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
+            if let handle = try? FileHandle(forWritingTo: logURL) {
+                _ = try? handle.seekToEnd()
+                fileHandle = handle
+                currentFileSize = ((try? fm.attributesOfItem(atPath: logURL.path)[.size]) as? UInt64) ?? 0
+            }
+        }
+
+        guard let fileHandle else { return }
+        do {
+            try fileHandle.write(contentsOf: data)
+            currentFileSize += UInt64(data.count)
+        } catch {
+            try? fileHandle.close()
+            self.fileHandle = nil
         }
     }
 
     public static func flush() {
-        shared.queue.sync {}
+        shared.queue.sync {
+            try? shared.fileHandle?.synchronize()
+        }
     }
 }
 

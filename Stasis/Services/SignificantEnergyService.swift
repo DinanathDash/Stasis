@@ -9,14 +9,28 @@ private nonisolated final class ProcessHandle: @unchecked Sendable {
     private var process: Process?
     private var cancelled = false
 
-    func attach(_ process: Process) -> Bool {
+    var wasCancelled: Bool {
         lock.lock()
         defer { lock.unlock() }
-        if cancelled {
+        return cancelled
+    }
+
+    func run(_ process: Process) -> Bool {
+        lock.lock()
+        guard !cancelled else {
+            lock.unlock()
             return false
         }
         self.process = process
-        return true
+        do {
+            try process.run()
+            lock.unlock()
+            return true
+        } catch {
+            self.process = nil
+            lock.unlock()
+            return false
+        }
     }
 
     func terminate() {
@@ -44,10 +58,16 @@ class SignificantEnergyService {
 
     func startOpenMenuPolling() {
         stopOpenMenuPolling()
+        guard Defaults[.showSignificantEnergyApps] else {
+            if !apps.isEmpty {
+                apps = []
+            }
+            return
+        }
         openMenuTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, Defaults[.showSignificantEnergyApps] else { break }
                 do {
                     try await Task.sleep(for: .seconds(3))
                 } catch {
@@ -92,22 +112,30 @@ class SignificantEnergyService {
                 process.standardOutput = pipe
                 process.standardError = FileHandle.nullDevice
 
-                guard handle.attach(process) else { return [] }
+                let timeoutItem = DispatchWorkItem {
+                    handle.terminate()
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: timeoutItem)
 
-                do {
-                    try process.run()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-
-                    guard !Task.isCancelled,
-                          let output = String(data: data, encoding: .utf8)
-                    else {
-                        return []
-                    }
-                    return Self.parseTopOutput(output)
-                } catch {
+                guard handle.run(process) else {
+                    timeoutItem.cancel()
+                    try? pipe.fileHandleForReading.close()
                     return []
                 }
+
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                try? pipe.fileHandleForReading.close()
+                process.waitUntilExit()
+                timeoutItem.cancel()
+
+                guard !Task.isCancelled,
+                      !handle.wasCancelled,
+                      process.terminationStatus == 0,
+                      let output = String(data: data, encoding: .utf8)
+                else {
+                    return []
+                }
+                return Self.parseTopOutput(output)
             }.value
         } onCancel: {
             handle.terminate()

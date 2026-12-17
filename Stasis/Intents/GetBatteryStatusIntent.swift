@@ -10,9 +10,13 @@ struct GetBatteryStatusIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         guard let appDelegate = AppDelegate.shared,
-              let (_, _, viewModel, _) = await appDelegate.ensureServicesReady()
+              let (batteryService, _, viewModel, _) = await appDelegate.ensureServicesReady()
         else {
             throw CustomIntentError.stasisNotReady
+        }
+
+        if !batteryService.metrics.hasPowerSourceData {
+            await Self.waitForInitialMetrics(on: batteryService)
         }
 
         let percentage = viewModel.displayPercentage
@@ -54,6 +58,72 @@ struct GetBatteryStatusIntent: AppIntent {
         let statusString = "Battery is at \(percentage.formattedPercentage) (\(modeText)). Power Flow: \(powerFlowDescription). Health: \(healthText), Temperature: \(tempText)."
 
         return .result(value: statusString, dialog: "\(statusString)")
+    }
+
+    @MainActor
+    private static func waitForInitialMetrics(on batteryService: BatteryService) async {
+        guard !batteryService.metrics.hasPowerSourceData else { return }
+
+        let gate = MetricsWaitGate()
+        let timeoutTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            gate.resume()
+        }
+        defer { timeoutTask.cancel() }
+
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                gate.attach(continuation)
+                observeUntilReady(on: batteryService, gate: gate)
+            }
+        } onCancel: {
+            gate.resume()
+        }
+    }
+
+    @MainActor
+    private static func observeUntilReady(on batteryService: BatteryService, gate: MetricsWaitGate) {
+        guard !batteryService.metrics.hasPowerSourceData, !Task.isCancelled else {
+            gate.resume()
+            return
+        }
+        withObservationTracking {
+            _ = batteryService.metrics.hasPowerSourceData
+        } onChange: {
+            Task { @MainActor in
+                observeUntilReady(on: batteryService, gate: gate)
+            }
+        }
+    }
+
+    private nonisolated final class MetricsWaitGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var resumed = false
+
+        func attach(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if resumed {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func resume() {
+            lock.lock()
+            guard !resumed else {
+                lock.unlock()
+                return
+            }
+            resumed = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume()
+        }
     }
 }
 

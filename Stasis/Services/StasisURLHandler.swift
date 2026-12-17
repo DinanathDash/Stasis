@@ -195,7 +195,7 @@ final class StasisURLHandler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func showNotification(title: String, message: String) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+        let deliver: @Sendable () -> Void = {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = message
@@ -204,10 +204,19 @@ final class StasisURLHandler: NSObject, UNUserNotificationCenterDelegate {
             UNUserNotificationCenter.current().add(request)
         }
 
-        let legacyNotification = NSUserNotification()
-        legacyNotification.title = title
-        legacyNotification.informativeText = message
-        legacyNotification.soundName = NSUserNotificationDefaultSoundName
-        NSUserNotificationCenter.default.deliver(legacyNotification)
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                    if granted {
+                        deliver()
+                    }
+                }
+            case .authorized, .provisional:
+                deliver()
+            default:
+                break
+            }
+        }
     }
 }

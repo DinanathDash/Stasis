@@ -62,6 +62,10 @@ public nonisolated final class StasisLogger: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.dinanathdash.stasis.logger", qos: .utility)
     private var fileHandle: FileHandle?
     private var currentFileSize: UInt64 = 0
+    private let tmpLogURL = URL(fileURLWithPath: "/tmp/stasis.log")
+    private let maxTmpFileSize: UInt64 = 1024 * 1024
+    private var tmpFileHandle: FileHandle?
+    private var tmpFileSize: UInt64 = 0
 
     private let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -72,16 +76,19 @@ public nonisolated final class StasisLogger: @unchecked Sendable {
 
     public init(directory: URL? = nil) {
         self.logDirectory = directory ?? Self.logDirectory
-        queue.sync {
-            self.prepareLogFile()
+        queue.async { [weak self] in
+            self?.prepareLogFile()
         }
     }
 
     deinit {
         let handle = fileHandle
+        let tmpHandle = tmpFileHandle
         queue.async {
             try? handle?.synchronize()
             try? handle?.close()
+            try? tmpHandle?.synchronize()
+            try? tmpHandle?.close()
         }
     }
 
@@ -117,33 +124,47 @@ public nonisolated final class StasisLogger: @unchecked Sendable {
             let line = "[\(formattedDate)] [Stasis] \(message)\n"
 
             fputs(line, stderr)
-            NSLog("[Stasis] %@", message)
 
             guard let data = line.data(using: .utf8) else { return }
             self.write(data)
-
-            // Mirror to /tmp/stasis.log capped at 1 MB for quick terminal inspection
-            let tmpURL = URL(fileURLWithPath: "/tmp/stasis.log")
-            let fm = FileManager.default
-            if fm.fileExists(atPath: tmpURL.path) {
-                let tmpSize = ((try? fm.attributesOfItem(atPath: tmpURL.path)[.size]) as? UInt64) ?? 0
-                if tmpSize > 1024 * 1024 {
-                    try? fm.removeItem(at: tmpURL)
-                    try? data.write(to: tmpURL)
-                } else if let handle = try? FileHandle(forWritingTo: tmpURL) {
-                    handle.seekToEndOfFile()
-                    handle.write(data)
-                    try? handle.close()
-                }
-            } else {
-                try? data.write(to: tmpURL)
-            }
+            self.writeTmpMirror(data)
         }
     }
 
     public func syncFlush() {
         queue.sync {
             try? fileHandle?.synchronize()
+            try? tmpFileHandle?.synchronize()
+        }
+    }
+
+    private func writeTmpMirror(_ data: Data) {
+        let fm = FileManager.default
+        if tmpFileSize + UInt64(data.count) > maxTmpFileSize {
+            try? tmpFileHandle?.close()
+            tmpFileHandle = nil
+            tmpFileSize = 0
+            try? fm.removeItem(at: tmpLogURL)
+        }
+
+        if tmpFileHandle == nil {
+            if !fm.fileExists(atPath: tmpLogURL.path) {
+                fm.createFile(atPath: tmpLogURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
+            if let handle = try? FileHandle(forWritingTo: tmpLogURL) {
+                _ = try? handle.seekToEnd()
+                tmpFileHandle = handle
+                tmpFileSize = ((try? fm.attributesOfItem(atPath: tmpLogURL.path)[.size]) as? UInt64) ?? 0
+            }
+        }
+
+        guard let tmpFileHandle else { return }
+        do {
+            try tmpFileHandle.write(contentsOf: data)
+            tmpFileSize += UInt64(data.count)
+        } catch {
+            try? tmpFileHandle.close()
+            self.tmpFileHandle = nil
         }
     }
 
@@ -173,7 +194,7 @@ public nonisolated final class StasisLogger: @unchecked Sendable {
 
         do {
             let handle = try FileHandle(forWritingTo: fileURL)
-            handle.seekToEndOfFile()
+            _ = try handle.seekToEnd()
             self.fileHandle = handle
             let attributes = try fileManager.attributesOfItem(atPath: fileURL.path)
             self.currentFileSize = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
@@ -290,7 +311,7 @@ public enum StasisLogExporter {
         return formatter.string(from: date)
     }
 
-    /// Gathers diagnostic system info and OSLogStore entries before export.
+    /// Gathers diagnostic system info and recent OSLogStore entries before export.
     private nonisolated static func generateDiagnosticDump(in directory: URL) {
         let diagURL = directory.appendingPathComponent("stasis-diagnostics.log")
         var lines: [String] = []
@@ -305,16 +326,23 @@ public enum StasisLogExporter {
         lines.append("Host Name: \(ProcessInfo.processInfo.hostName)")
         lines.append("")
 
-        // Collect unified OSLog entries if possible
+        // Collect bounded unified OSLog entries (last 24h, capped to latest 2,000 lines)
+        let maxCollectedEntries = 2000
         if let store = try? OSLogStore(scope: .currentProcessIdentifier) {
-            let position = store.position(timeIntervalSinceLatestBoot: 0)
+            let position = store.position(date: Date().addingTimeInterval(-86400))
             if let entries = try? store.getEntries(at: position) {
                 lines.append("=== Recent Main App Unified Logs ===")
+                var ring: [String] = []
+                ring.reserveCapacity(maxCollectedEntries)
                 for entry in entries {
                     if let logEntry = entry as? OSLogEntryLog {
-                        lines.append("[\(logEntry.date)] [\(logEntry.category)] \(logEntry.composedMessage)")
+                        if ring.count == maxCollectedEntries {
+                            ring.removeFirst()
+                        }
+                        ring.append("[\(logEntry.date)] [\(logEntry.category)] \(logEntry.composedMessage)")
                     }
                 }
+                lines.append(contentsOf: ring)
                 lines.append("")
             }
         }
@@ -329,36 +357,50 @@ public enum StasisLogExporter {
         from directory: URL = StasisLogger.logDirectory,
         date: Date = Date()
     ) async throws -> URL {
-        StasisLogger.flush()
-
         let zipProcess = LockedProcessBox()
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
+                StasisLogger.flush()
+
                 let fileManager = FileManager.default
-                if !fileManager.fileExists(atPath: directory.path) {
-                    try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                let stagingDir = URL(fileURLWithPath: NSTemporaryDirectory())
+                    .appendingPathComponent("stasis-export-\(UUID().uuidString)")
+                try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+                defer { try? fileManager.removeItem(at: stagingDir) }
+
+                if fileManager.fileExists(atPath: directory.path),
+                   let contents = try? fileManager.contentsOfDirectory(
+                       at: directory,
+                       includingPropertiesForKeys: nil,
+                       options: [.skipsHiddenFiles]
+                   )
+                {
+                    for url in contents {
+                        let name = url.lastPathComponent
+                        guard name.hasPrefix("stasis"), name.hasSuffix(".log") else { continue }
+                        let staged = stagingDir.appendingPathComponent(name)
+                        try? fileManager.copyItem(at: url, to: staged)
+                    }
                 }
 
                 // Include helper daemon logs if available
                 let helperTmpLog = URL(fileURLWithPath: "/tmp/stasis-charging-helper.log")
-                let destHelperLog = directory.appendingPathComponent("stasis-charging-helper.log")
                 if fileManager.fileExists(atPath: helperTmpLog.path) {
-                    try? fileManager.removeItem(at: destHelperLog)
-                    try? fileManager.copyItem(at: helperTmpLog, to: destHelperLog)
+                    let stagedHelperLog = stagingDir.appendingPathComponent("stasis-charging-helper.log")
+                    try? fileManager.copyItem(at: helperTmpLog, to: stagedHelperLog)
                 }
 
                 // Generate up-to-date diagnostic dump
-                generateDiagnosticDump(in: directory)
+                generateDiagnosticDump(in: stagingDir)
 
                 try Task.checkCancellation()
 
-                let contents = try fileManager.contentsOfDirectory(
-                    at: directory,
+                let stagedContents = try fileManager.contentsOfDirectory(
+                    at: stagingDir,
                     includingPropertiesForKeys: nil,
                     options: [.skipsHiddenFiles]
                 )
-
-                let logFiles = contents.filter { url in
+                let logFiles = stagedContents.filter { url in
                     let name = url.lastPathComponent
                     return name.hasPrefix("stasis") && name.hasSuffix(".log")
                 }.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -381,13 +423,22 @@ public enum StasisLogExporter {
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
 
-                guard zipProcess.attach(process) else {
+                let timeoutItem = DispatchWorkItem {
+                    zipProcess.terminate()
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: timeoutItem)
+
+                guard zipProcess.run(process) else {
+                    timeoutItem.cancel()
                     throw CancellationError()
                 }
-                try process.run()
                 process.waitUntilExit()
+                timeoutItem.cancel()
 
                 try Task.checkCancellation()
+                if zipProcess.wasCancelled {
+                    throw CancellationError()
+                }
 
                 guard process.terminationStatus == 0 else {
                     throw StasisLogExporterError.exportFailed("zip process exited with code \(process.terminationStatus)")
@@ -405,12 +456,28 @@ public enum StasisLogExporter {
         private var process: Process?
         private var cancelled = false
 
-        func attach(_ process: Process) -> Bool {
+        var wasCancelled: Bool {
             lock.lock()
             defer { lock.unlock() }
-            guard !cancelled else { return false }
+            return cancelled
+        }
+
+        func run(_ process: Process) -> Bool {
+            lock.lock()
+            guard !cancelled else {
+                lock.unlock()
+                return false
+            }
             self.process = process
-            return true
+            do {
+                try process.run()
+                lock.unlock()
+                return true
+            } catch {
+                self.process = nil
+                lock.unlock()
+                return false
+            }
         }
 
         func terminate() {

@@ -77,4 +77,21 @@ final class SettingsSearchTests: XCTestCase {
             SettingsSearchCatalog.tabs(matching: "nonexistent-xyz-setting", capabilities: fullCapabilities).isEmpty
         )
     }
+
+    func testSearchResultMatchesTabsAndTopicsConsistentWithDirectQueries() {
+        let empty = SettingsSearchCatalog.search(matching: "", capabilities: fullCapabilities)
+        XCTAssertEqual(empty.visibleTabs, SettingsTab.allCases)
+        XCTAssertTrue(empty.topics(for: .general).isEmpty)
+
+        let results = SettingsSearchCatalog.search(matching: "notch", capabilities: fullCapabilities)
+        XCTAssertEqual(
+            results.visibleTabs,
+            SettingsSearchCatalog.tabs(matching: "notch", capabilities: fullCapabilities)
+        )
+        XCTAssertEqual(
+            results.topics(for: .general),
+            SettingsSearchCatalog.topics(matching: "notch", in: .general, capabilities: fullCapabilities)
+        )
+        XCTAssertTrue(results.topics(for: .charging).isEmpty)
+    }
 }

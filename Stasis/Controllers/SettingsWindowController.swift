@@ -14,9 +14,7 @@ class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func showSettings() {
-        // Window positioning is now handled by .center()
         if let existingWindow = window {
-            existingWindow.center()
             existingWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -41,15 +39,21 @@ class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.isReleasedWhenClosed = false
         newWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
 
-        newWindow.center() // Center it on first launch after reset
+        newWindow.center() // Center on first launch before autosave name overrides with saved frame
+        newWindow.setFrameAutosaveName("SettingsWindow")
 
         newWindow.delegate = self
         window = newWindow
-        newWindow.setFrameAutosaveName("SettingsWindow")
 
         newWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
 
-        window = newWindow
+    func windowWillClose(_ notification: Notification) {
+        guard let closedWindow = notification.object as? NSWindow, closedWindow === window else {
+            return
+        }
+        closedWindow.contentViewController = nil
+        window = nil
     }
 }

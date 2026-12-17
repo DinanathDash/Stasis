@@ -162,6 +162,7 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
         guard error == nil else { throw NativeChargeError.unavailable }
         
         if isEnabled == 0 {
+            error = nil
             let enableSel = NSSelectorFromString("enableMCL:")
             typealias Enable = @convention(c) (AnyObject, Selector, ErrorPointer) -> Bool
             if client.responds(to: enableSel) {
@@ -174,6 +175,7 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
             }
         }
 
+        error = nil
         let availSel = NSSelectorFromString("availableChargeLimitsWithError:")
         typealias Available = @convention(c) (AnyObject, Selector, ErrorPointer) -> Unmanaged<AnyObject>?
         let values = unsafeBitCast(client.method(for: availSel), to: Available.self)(

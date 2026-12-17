@@ -50,11 +50,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @MainActor
     func ensureServicesReady() async -> (BatteryService, ChargeManager, MenuViewModel, CalibrationManager)? {
-        for _ in 0 ..< 30 {
-            if let batteryService, let chargeManager, let viewModel, let calibrationManager {
-                return (batteryService, chargeManager, viewModel, calibrationManager)
-            }
-            try? await Task.sleep(for: .milliseconds(100))
+        await startupTask?.value
+        if let batteryService, let chargeManager, let viewModel, let calibrationManager {
+            return (batteryService, chargeManager, viewModel, calibrationManager)
         }
         return nil
     }
@@ -87,22 +85,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         StasisShortcutsProvider.updateAppShortcutParameters()
 
-        // Auto-update the Privileged Helper Daemon if it's already installed (e.g. after a Sparkle update)
-        // Or if it's a completely fresh installation / just wiped by the "Reset App" button.
-        if ChargingHelperManager.shared.isInstalled {
-            if launchState == .updated {
-                do {
-                    try ChargingHelperManager.shared.forceUpgrade()
-                } catch {
-                    StasisLogger.error("forceUpgrade failed: \(error.localizedDescription)")
-                }
-            }
-            forceSyncSettings()
-        } else if launchState == .firstRun {
-            try? ChargingHelperManager.shared.install()
-            forceSyncSettings()
-        }
-
         NSAppleEventManager.shared().setEventHandler(
             self,
             andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
@@ -112,6 +94,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         startupTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
+            // Auto-update the Privileged Helper Daemon if already installed, or install on first run.
+            if ChargingHelperManager.shared.isInstalled {
+                if launchState == .updated {
+                    do {
+                        try ChargingHelperManager.shared.forceUpgrade()
+                    } catch {
+                        StasisLogger.error("forceUpgrade failed: \(error.localizedDescription)")
+                    }
+                }
+            } else if launchState == .firstRun {
+                try? ChargingHelperManager.shared.install()
+            }
+            guard !Task.isCancelled else { return }
             await self.setupServices()
             guard !Task.isCancelled else { return }
             self.setupMenu()
@@ -247,49 +242,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
+        let viewModel = self.viewModel!
         adapterObservation = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let gate = ObservationContinuationGate()
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        gate.store(continuation)
-                        withObservationTracking {
-                            _ = self.viewModel.adapterConnected
-                        } onChange: {
-                            Task { @MainActor in
-                                gate.resume()
-                            }
-                        }
-                    }
-                } onCancel: {
-                    gate.resume()
+                await Self.waitForObservationChange {
+                    _ = viewModel.adapterConnected
                 }
                 guard !Task.isCancelled else { break }
-                self.rebuildMenu()
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.rebuildMenu()
+                    return true
+                }()
+                guard isAlive else { break }
             }
         }
 
+        let significantEnergyService = self.significantEnergyService!
         significantEnergyObservation = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let gate = ObservationContinuationGate()
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        gate.store(continuation)
-                        withObservationTracking {
-                            _ = self.significantEnergyService.apps
-                        } onChange: {
-                            Task { @MainActor in
-                                gate.resume()
-                            }
-                        }
-                    }
-                } onCancel: {
-                    gate.resume()
+                await Self.waitForObservationChange {
+                    _ = significantEnergyService.apps
                 }
                 guard !Task.isCancelled else { break }
-                self.rebuildMenu()
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.rebuildMenu()
+                    return true
+                }()
+                guard isAlive else { break }
             }
         }
 
@@ -306,6 +287,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.chargeManager?.forceSyncSettings()
                 self.batteryService?.scheduleSinglePoll()
             }
+        }
+    }
+
+    private static func waitForObservationChange(_ track: @MainActor () -> Void) async {
+        let gate = ObservationContinuationGate()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                gate.store(continuation)
+                withObservationTracking {
+                    track()
+                } onChange: {
+                    Task { @MainActor in
+                        gate.resume()
+                    }
+                }
+            }
+        } onCancel: {
+            gate.resume()
         }
     }
 

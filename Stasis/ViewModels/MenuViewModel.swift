@@ -106,30 +106,39 @@ class MenuViewModel {
     }
 
     private func startObservingMetrics() {
+        let batteryService = self.batteryService
         metricsObservation = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                self.updateFormattedValues(
-                    from: self.batteryService.metrics,
-                    adapter: self.batteryService.adapterMetrics
-                )
-                let gate = ObservationGate()
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        gate.store(continuation)
-                        withObservationTracking {
-                            _ = self.batteryService.metrics
-                            _ = self.batteryService.adapterMetrics
-                        } onChange: {
-                            Task { @MainActor in
-                                gate.resume()
-                            }
-                        }
+                let isAlive: Bool = {
+                    guard let self else { return false }
+                    self.updateFormattedValues(
+                        from: batteryService.metrics,
+                        adapter: batteryService.adapterMetrics
+                    )
+                    return true
+                }()
+                guard isAlive else { return }
+                await Self.waitForMetricsChange(on: batteryService)
+            }
+        }
+    }
+
+    private static func waitForMetricsChange(on batteryService: BatteryService) async {
+        let gate = ObservationGate()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                gate.store(continuation)
+                withObservationTracking {
+                    _ = batteryService.metrics
+                    _ = batteryService.adapterMetrics
+                } onChange: {
+                    Task { @MainActor in
+                        gate.resume()
                     }
-                } onCancel: {
-                    gate.resume()
                 }
             }
+        } onCancel: {
+            gate.resume()
         }
     }
 
