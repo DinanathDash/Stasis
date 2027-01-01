@@ -42,6 +42,32 @@ final class LaunchAtLoginServiceTests: XCTestCase {
         XCTAssertEqual(item.saved, true)
     }
 
+    func testLookupFailurePreservesSavedOptInForRecovery() {
+        let item = Item()
+        item.saved = true
+        item.status = .notFound
+        let service = item.service()
+        service.reconcileAtLaunch(wasEnabled: true)
+        service.refresh()
+        XCTAssertTrue(item.requests.isEmpty)
+        XCTAssertFalse(service.isEnabled)
+        XCTAssertEqual(item.saved, true)
+        item.status = .notRegistered
+        service.reconcileAtLaunch(wasEnabled: item.saved == true)
+        XCTAssertEqual(item.requests, [true])
+        XCTAssertTrue(service.isEnabled)
+    }
+
+    func testResetClearsSavedOptInEvenIfLookupFails() {
+        let item = Item()
+        item.saved = true
+        item.status = .notFound
+        let service = item.service()
+        service.setLaunchAtLogin(false)
+        XCTAssertEqual(item.saved, false)
+        XCTAssertTrue(item.requests.isEmpty)
+    }
+
     func testLaunchRespectsExistingSystemState() {
         let item = Item()
         let service = item.service()

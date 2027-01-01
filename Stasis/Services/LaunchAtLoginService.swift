@@ -54,7 +54,8 @@ final class LaunchAtLoginService {
             status = current
             errorMessage = nil
         }
-        saveEnabled(isEnabled)
+        // A failed status lookup must not erase the saved opt-in for the next launch.
+        if current != .notFound { saveEnabled(isEnabled) }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -73,6 +74,7 @@ final class LaunchAtLoginService {
 
         // Service Management can change status even when the request throws.
         refresh()
+        if !enabled && status == .notFound { saveEnabled(false) }
         if status == .requiresApproval {
             if enabled { return }
         } else if isEnabled == enabled {
