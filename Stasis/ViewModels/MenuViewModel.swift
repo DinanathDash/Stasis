@@ -35,6 +35,7 @@ class MenuViewModel {
 
     var displayPercentage: Int = 0
     var chargingMode: ChargingMode = .discharging
+    var powerFlow: PowerFlow?
     var batteryPower: Double = 0
     var adapterPower: Double = 0
     var systemPower: Double = 0
@@ -390,6 +391,12 @@ class MenuViewModel {
         sessionEnergyText = "\(formattedEnergy) Wh"
         shouldShowSessionEnergy = sessionEnergyAccumulatedWh > 0 || physicallyPluggedIn
 
+        powerFlow = safeMetrics.hasPowerReading ? PowerFlow(
+            adapter: adapter.adapterConnected ? adapter.adapterPower : 0,
+            battery: safeMetrics.batteryPower,
+            ports: safeMetrics.outputPorts.map(\.powerWatts),
+            processor: safeMetrics.processorPower
+        ) : nil
         batteryPower = safeMetrics.batteryPower
         adapterPower = adapter.adapterPower
         let totalLoadPower: Double = {

@@ -400,19 +400,10 @@ struct PowerSankeyViewWrapper: View {
 
     var body: some View {
         PowerSankeyView(
-            powerSource: viewModel.powerSource,
-            isCharging: viewModel.isCharging,
-            batteryPower: viewModel.batteryPower,
-            adapterPower: viewModel.adapterPower,
-            systemPower: viewModel.systemPower,
-            outputPower: shouldShowOutput ? viewModel.outputPower : 0,
-            outputPortPowers: shouldShowOutput
-                ? viewModel.outputPortPowers.map(\.powerWatts)
-                : [],
-            outputIcons: shouldShowOutput ? viewModel.outputIcons : [],
-            hasMultiPort: viewModel.hasMultiPort,
-            connectedAccessories: viewModel.connectedAccessories,
-            adapterConnected: viewModel.adapterConnected
+            flow: viewModel.powerFlow,
+            showPorts: shouldShowOutput,
+            outputIcons: viewModel.outputIcons,
+            precise: Defaults[.showTwoDecimalPowerValues]
         )
     }
 }

@@ -1,26 +1,10 @@
-import Defaults
 import SwiftUI
 
 struct PowerSankeyView: View {
-    let powerSource: PowerSource
-    let isCharging: Bool
-    let batteryPower: Double
-    let adapterPower: Double
-    let systemPower: Double
-    let outputPower: Double
-    let outputPortPowers: [Double]
-    let outputIcons: [String]
-    var hasMultiPort: Bool = false
-    var connectedAccessories: [AccessoryType] = []
-    let adapterConnected: Bool
-    @Default(.showTwoDecimalPowerValues) private var showTwoDecimalPowerValues
-
-    private func safeIcon(at index: Int) -> String {
-        if index < outputIcons.count {
-            return outputIcons[index]
-        }
-        return "cable.connector"
-    }
+    let flow: PowerFlow?
+    var showPorts = true
+    var outputIcons: [String] = []
+    var precise = false
 
     private enum Layout {
         static let nodeWidth: CGFloat = 60
@@ -29,577 +13,136 @@ struct PowerSankeyView: View {
         static let largeNodeHeight: CGFloat = 100
         static let viewHeight: CGFloat = 125
         static let flowOpacity: Double = 0.15
-        static let powerLabelSize: CGFloat = 13
-        static let powerLabelSpacing: CGFloat = 45
     }
 
     var body: some View {
-        ZStack {
-            flowsAndLabels
-
-            HStack {
-                leftNodes
-                Spacer()
-                rightNodes
+        VStack(spacing: 7) {
+            if let flow {
+                let inputs = Array(flow.inputs.reversed())
+                let outputs = flow.outputs.filter {
+                    showPorts || $0.endpoint == .mac || $0.endpoint == .battery
+                }.sorted { $0.endpoint == .battery && $1.endpoint != .battery }
+                ZStack {
+                    if inputs.count > 1 && outputs.count > 1 {
+                        // Merge before splitting. There is no measurement attributing
+                        // a particular port to just the battery or just the charger.
+                        HStack(spacing: 0) {
+                            ribbons(inputs, merging: true, labels: false)
+                            ribbons(outputs, merging: false, labels: false)
+                        }
+                    } else {
+                        let merge = inputs.count > 1
+                        ribbons(merge ? inputs : outputs, merging: merge, labels: true)
+                    }
+                    HStack {
+                        nodes(inputs, left: true, oppositeCount: outputs.count)
+                        Spacer()
+                        nodes(outputs, left: false, oppositeCount: inputs.count)
+                    }
+                }
+                .frame(height: Layout.viewHeight)
+                breakdown(flow)
+            } else {
+                Label("Power readings unavailable", systemImage: "bolt.slash")
+                    .foregroundStyle(.secondary)
+                    .frame(height: Layout.viewHeight)
+                Color.clear.frame(height: 15)
             }
         }
-        .frame(height: Layout.viewHeight)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
     }
 
-    private func flowLabel(for power: Double, leftY: CGFloat, rightY: CGFloat, width: CGFloat, midX: CGFloat) -> some View {
-        let angle = atan2(2 * (rightY - leftY), width)
-        return PowerLabel(power: power, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-            .rotationEffect(.radians(angle))
-            .position(x: midX, y: (leftY + rightY) / 2)
+    private func icon(_ endpoint: PowerFlow.Endpoint, left: Bool) -> String {
+        switch endpoint {
+        case .adapter: left && (flow?.outputs.contains { $0.endpoint == .battery } ?? false) ? "bolt.fill" : "powerplug.fill"
+        case .battery: left ? "battery.100" : "battery.100.bolt"
+        case .mac: "laptopcomputer"
+        case .port(let index): outputIcons.indices.contains(index) ? outputIcons[index] : "cable.connector"
+        case .ports: "HubIcon"
+        }
     }
 
-    @ViewBuilder
-    private var flowsAndLabels: some View {
-        let hasAnyOutput = outputPower > 0
-        let hasTwoOutputs = outputPortPowers.count >= 2
+    private func spacing(_ count: Int) -> CGFloat {
+        count > 3 ? 8 : Layout.spacerHeight
+    }
 
-        switch powerSource {
-        case .acAdapter:
-            if batteryPower > 0 {
-                Canvas { context, size in
-                    if outputPower > 0 {
-                        drawTripleSplitSankeyFlow(context: context, size: size)
-                    } else {
-                        drawSplitSankeyFlow(context: context, size: size)
-                    }
+    private func nodes(_ streams: [PowerFlow.Stream], left: Bool, oppositeCount: Int) -> some View {
+        VStack(spacing: spacing(streams.count)) {
+            ForEach(streams.indices, id: \.self) { i in
+                let stream = streams[i]
+                NodeView(icon: icon(stream.endpoint, left: left),
+                         value: oppositeCount > 1 ? stream.watts : nil,
+                         isLeftSide: left, showTwoDecimalPlaces: precise)
+            }
+        }
+        .frame(height: streams.count == 1 && oppositeCount > 1 ? Layout.largeNodeHeight : Layout.viewHeight)
+    }
+
+    /// Keep Stasis's full-height outer ends. Only the shared end of a split
+    /// or merge is divided by wattage, so small flows still have room for labels.
+    private func ribbons(_ streams: [PowerFlow.Stream], merging: Bool, labels: Bool) -> some View {
+        GeometryReader { geo in
+            let count = streams.count
+            let gap = spacing(count)
+            let h = geo.size.height
+            let outer = (h - CGFloat(count - 1) * gap) / CGFloat(count)
+            let shared = count == 1 ? h : Layout.largeNodeHeight
+            let total = streams.reduce(0) { $0 + $1.watts }
+            let inset = Layout.nodeWidth + Layout.gap
+            let x1 = labels || merging ? inset : 0
+            let x2 = geo.size.width - (labels || !merging ? inset : 0)
+            ForEach(streams.indices, id: \.self) { i in
+                let preceding = streams.prefix(i).reduce(0) { $0 + $1.watts }
+                let start = (h - shared) / 2 + shared * preceding / total
+                let end = start + shared * streams[i].watts / total
+                let top = CGFloat(i) * (outer + gap)
+                let bottom = top + outer
+                let leftY = merging ? top : start
+                let rightY = merging ? start : top
+                let leftBottom = merging ? bottom : end
+                let rightBottom = merging ? end : bottom
+                Canvas { context, _ in
+                    drawTube(context: context,
+                             topLeft: CGPoint(x: x1, y: leftY),
+                             bottomLeft: CGPoint(x: x1, y: leftBottom),
+                             topRight: CGPoint(x: x2, y: rightY),
+                             bottomRight: CGPoint(x: x2, y: rightBottom))
                 }
-                GeometryReader { geo in
-                    let w = geo.size.width - 2 * (Layout.nodeWidth + Layout.gap)
-                    let midX = geo.size.width / 2
-                    let H = geo.size.height
-                    let LH = Layout.largeNodeHeight
-                    let gap = Layout.spacerHeight
-
-                    if outputPower > 0 {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 6
-                        let left2 = leftTop + LH / 2
-                        let left3 = leftTop + 5 * LH / 6
-
-                        let totalGap = gap * 2
-                        let segH = (H - totalGap) / 3
-                        let right1 = segH / 2
-                        let right2 = segH + gap + segH / 2
-                        let right3 = (2 * segH) + (2 * gap) + segH / 2
-
-                        flowLabel(for: batteryPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: systemPower, leftY: left2, rightY: right2, width: w, midX: midX)
-                        flowLabel(for: outputPower, leftY: left3, rightY: right3, width: w, midX: midX)
-                    } else {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 4
-                        let left2 = leftTop + 3 * LH / 4
-
-                        let smallH = (H - gap) / 2
-                        let right1 = smallH / 2
-                        let right2 = H - smallH / 2
-
-                        flowLabel(for: batteryPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: systemPower, leftY: left2, rightY: right2, width: w, midX: midX)
-                    }
+                if labels {
+                    let left = (leftY + leftBottom) / 2
+                    let right = (rightY + rightBottom) / 2
+                    // On crowded splits, follow the cubic toward the wider,
+                    // separated ends so adjacent small labels do not touch.
+                    let t = count > 2 ? 0.68 : 0.5
+                    let x = 1.5 * t - 1.5 * t * t + t * t * t
+                    let y = t * t * (3 - 2 * t)
+                    let slope = 6 * t * (1 - t) / (1.5 - 3 * t + 3 * t * t)
+                    PowerLabel(power: streams[i].watts, showTwoDecimalPlaces: precise)
+                        .scaleEffect(count > 2 ? 0.9 : 1)
+                        .rotationEffect(.radians(atan2(slope * (right - left), x2 - x1)))
+                        .position(x: x1 + (x2 - x1) * x, y: left + (right - left) * y)
                 }
+            }
+        }
+    }
+
+    private func breakdown(_ flow: PowerFlow) -> some View {
+        HStack(spacing: 5) {
+            if let cpu = flow.processor, let other = flow.other {
+                Image(systemName: "cpu").foregroundStyle(.teal)
+                Text("CPU")
+                Text("\(PowerValueFormatter.string(from: cpu, showTwoDecimalPlaces: precise)) W")
+                Text("·")
+                Text("Other")
+                Text("\(PowerValueFormatter.string(from: other, showTwoDecimalPlaces: precise)) W")
             } else {
-                Canvas { context, size in
-                    if outputPortPowers.count >= 2 {
-                        drawTripleSplitSankeyFlow(context: context, size: size)
-                    } else if outputPower > 0 {
-                        drawSplitSankeyFlow(context: context, size: size)
-                    } else {
-                        drawSimpleFlow(context: context, size: size)
-                    }
-                }
-                GeometryReader { geo in
-                    let w = geo.size.width - 2 * (Layout.nodeWidth + Layout.gap)
-                    let midX = geo.size.width / 2
-                    let H = geo.size.height
-                    let LH = Layout.largeNodeHeight
-                    let gap = Layout.spacerHeight
-
-                    if outputPortPowers.count >= 2 {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 6
-                        let left2 = leftTop + LH / 2
-                        let left3 = leftTop + 5 * LH / 6
-
-                        let totalGap = gap * 2
-                        let segH = (H - totalGap) / 3
-                        let right1 = segH / 2
-                        let right2 = segH + gap + segH / 2
-                        let right3 = (2 * segH) + (2 * gap) + segH / 2
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[0], leftY: left2, rightY: right2, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[1], leftY: left3, rightY: right3, width: w, midX: midX)
-                    } else if outputPower > 0 {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 4
-                        let left2 = leftTop + 3 * LH / 4
-
-                        let smallH = (H - gap) / 2
-                        let right1 = smallH / 2
-                        let right2 = H - smallH / 2
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPower, leftY: left2, rightY: right2, width: w, midX: midX)
-                    } else {
-                        flowLabel(for: adapterPower, leftY: H / 2, rightY: H / 2, width: w, midX: midX)
-                    }
-                }
-            }
-
-        case .both:
-            Canvas { context, size in
-                drawMergeSankeyFlow(context: context, size: size)
-            }
-            GeometryReader { geo in
-                let w = geo.size.width - 2 * (Layout.nodeWidth + Layout.gap)
-                let midX = geo.size.width / 2
-                let H = geo.size.height
-                let LH = Layout.largeNodeHeight
-                let gap = Layout.spacerHeight
-
-                let smallH = (H - gap) / 2
-                let left1 = smallH / 2
-                let left2 = H - smallH / 2
-
-                let right1 = (H / 2) - (LH / 4)
-                let right2 = (H / 2) + (LH / 4)
-
-                flowLabel(for: batteryPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                flowLabel(for: adapterPower, leftY: left2, rightY: right2, width: w, midX: midX)
-            }
-
-        case .battery:
-            Canvas { context, size in
-                if adapterConnected {
-                    if hasTwoOutputs {
-                        drawTopHalfToTripleSplitSankeyFlow(context: context, size: size)
-                    } else if hasAnyOutput {
-                        drawTopHalfToSplitSankeyFlow(context: context, size: size)
-                    } else {
-                        drawTopHalfToCenteredSimpleFlow(context: context, size: size)
-                    }
-                } else {
-                    if hasTwoOutputs {
-                        drawTripleSplitSankeyFlow(context: context, size: size)
-                    } else if hasAnyOutput {
-                        drawSplitSankeyFlow(context: context, size: size)
-                    } else {
-                        drawSimpleFlow(context: context, size: size)
-                    }
-                }
-            }
-            GeometryReader { geo in
-                let w = geo.size.width - 2 * (Layout.nodeWidth + Layout.gap)
-                let midX = geo.size.width / 2
-                let H = geo.size.height
-                let LH = Layout.largeNodeHeight
-                let gap = Layout.spacerHeight
-
-                if adapterConnected {
-                    let nodeH = (H - gap) / 2
-                    if hasTwoOutputs {
-                        let totalGap = gap * 2
-                        let segH = (H - totalGap) / 3
-
-                        let left1 = nodeH / 6
-                        let right1 = segH / 2
-
-                        let left2 = nodeH / 2
-                        let right2 = segH + gap + (segH / 2)
-
-                        let left3 = 5 * nodeH / 6
-                        let right3 = (2 * segH) + (2 * gap) + (segH / 2)
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[0], leftY: left2, rightY: right2, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[1], leftY: left3, rightY: right3, width: w, midX: midX)
-                    } else if hasAnyOutput {
-                        let left1 = nodeH / 4
-                        let right1 = nodeH / 2
-
-                        let left2 = 3 * nodeH / 4
-                        let right2 = H - (nodeH / 2)
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPower, leftY: left2, rightY: right2, width: w, midX: midX)
-                    } else {
-                        let left1 = nodeH / 2
-                        let right1 = H / 2
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                    }
-
-                    // Adapter Label (0W)
-                    PowerLabel(power: 0, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        .opacity(0.3)
-                        .position(x: midX, y: H - (nodeH / 2))
-                } else {
-                    if hasTwoOutputs {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 6
-                        let left2 = leftTop + LH / 2
-                        let left3 = leftTop + 5 * LH / 6
-
-                        let totalGap = gap * 2
-                        let segH = (H - totalGap) / 3
-                        let right1 = segH / 2
-                        let right2 = segH + gap + segH / 2
-                        let right3 = (2 * segH) + (2 * gap) + segH / 2
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[0], leftY: left2, rightY: right2, width: w, midX: midX)
-                        flowLabel(for: outputPortPowers[1], leftY: left3, rightY: right3, width: w, midX: midX)
-                    } else if hasAnyOutput {
-                        let leftTop = (H / 2) - (LH / 2)
-                        let left1 = leftTop + LH / 4
-                        let left2 = leftTop + 3 * LH / 4
-
-                        let smallH = (H - gap) / 2
-                        let right1 = smallH / 2
-                        let right2 = H - smallH / 2
-
-                        flowLabel(for: systemPower, leftY: left1, rightY: right1, width: w, midX: midX)
-                        flowLabel(for: outputPower, leftY: left2, rightY: right2, width: w, midX: midX)
-                    } else {
-                        flowLabel(for: systemPower, leftY: H / 2, rightY: H / 2, width: w, midX: midX)
-                    }
-                }
+                Text("CPU power unavailable")
             }
         }
-    }
-
-    @ViewBuilder
-    private var leftNodes: some View {
-        let hasAnyOutput = outputPower > 0
-        VStack(spacing: 0) {
-            switch powerSource {
-            case .acAdapter:
-                if batteryPower > 0 {
-                    NodeView(
-                        icon: "bolt.fill",
-                        value: abs(adapterPower),
-                        isLeftSide: true,
-                        showTwoDecimalPlaces: showTwoDecimalPowerValues
-                    )
-                    .frame(height: Layout.largeNodeHeight)
-                } else {
-                    if hasAnyOutput {
-                        NodeView(
-                            icon: "powerplug.fill",
-                            value: nil,
-                            isLeftSide: true,
-                            showTwoDecimalPlaces: showTwoDecimalPowerValues
-                        )
-                        .frame(height: Layout.largeNodeHeight)
-                    } else {
-                        NodeView(
-                            icon: "powerplug.fill",
-                            value: nil,
-                            isLeftSide: true,
-                            showTwoDecimalPlaces: showTwoDecimalPowerValues
-                        )
-                    }
-                }
-            case .both:
-                NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                Spacer(minLength: Layout.spacerHeight)
-                NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-            case .battery:
-                if adapterConnected {
-                    NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    Spacer(minLength: Layout.spacerHeight)
-                    NodeView(icon: "powerplug.fill", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        .opacity(0.3)
-                } else {
-                    if hasAnyOutput {
-                        NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                            .frame(height: Layout.largeNodeHeight)
-                    } else {
-                        NodeView(icon: "battery.100", value: nil, isLeftSide: true, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    }
-                }
-            }
-        }
-    }
-
-    private var rightNodes: some View {
-        VStack(spacing: 0) {
-            let hasTwoOutputs = outputPortPowers.count >= 2
-            let hasAnyOutput = outputPower > 0
-            switch powerSource {
-            case .acAdapter:
-                if batteryPower > 0 {
-                    NodeView(
-                        icon: "battery.100.bolt",
-                        value: nil,
-                        isLeftSide: false,
-                        showTwoDecimalPlaces: showTwoDecimalPowerValues
-                    )
-                    Spacer(minLength: Layout.spacerHeight)
-                    NodeView(
-                        icon: "laptopcomputer",
-                        value: nil,
-                        isLeftSide: false,
-                        showTwoDecimalPlaces: showTwoDecimalPowerValues
-                    )
-                    if outputPower > 0 {
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(
-                            icon: safeIcon(at: 0),
-                            value: nil,
-                            isLeftSide: false,
-                            showTwoDecimalPlaces: showTwoDecimalPowerValues
-                        )
-                    }
-                } else {
-                    NodeView(
-                        icon: "laptopcomputer",
-                        value: nil,
-                        isLeftSide: false,
-                        showTwoDecimalPlaces: showTwoDecimalPowerValues
-                    )
-                    if outputPower > 0 {
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(
-                            icon: safeIcon(at: 0),
-                            value: nil,
-                            isLeftSide: false,
-                            showTwoDecimalPlaces: showTwoDecimalPowerValues
-                        )
-                        if hasTwoOutputs {
-                            Spacer(minLength: Layout.spacerHeight)
-                            NodeView(
-                                icon: safeIcon(at: 1),
-                                value: nil,
-                                isLeftSide: false,
-                                showTwoDecimalPlaces: showTwoDecimalPowerValues
-                            )
-                        }
-                    }
-                }
-            case .both:
-                NodeView(
-                    icon: "laptopcomputer",
-                    value: systemPower,
-                    isLeftSide: false,
-                    showTwoDecimalPlaces: showTwoDecimalPowerValues
-                )
-                .frame(height: Layout.largeNodeHeight)
-            case .battery:
-                if adapterConnected {
-                    if hasTwoOutputs {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    } else if hasAnyOutput {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    } else {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                            .frame(height: (Layout.viewHeight - Layout.spacerHeight) / 2)
-                    }
-                } else {
-                    if hasTwoOutputs {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 1), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    } else if hasAnyOutput {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                        Spacer(minLength: Layout.spacerHeight)
-                        NodeView(icon: safeIcon(at: 0), value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    } else {
-                        NodeView(icon: "laptopcomputer", value: nil, isLeftSide: false, showTwoDecimalPlaces: showTwoDecimalPowerValues)
-                    }
-                }
-            }
-        }
-    }
-
-    private func drawMergeSankeyFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-        let smallHeight = (size.height - Layout.spacerHeight) / 2
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 0),
-            bottomLeft: CGPoint(x: leftX, y: smallHeight),
-            topRight: CGPoint(
-                x: rightX,
-                y: size.height / 2 - Layout.largeNodeHeight / 2
-            ),
-            bottomRight: CGPoint(x: rightX, y: size.height / 2)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: size.height - smallHeight),
-            bottomLeft: CGPoint(x: leftX, y: size.height),
-            topRight: CGPoint(x: rightX, y: size.height / 2),
-            bottomRight: CGPoint(
-                x: rightX,
-                y: size.height / 2 + Layout.largeNodeHeight / 2
-            )
-        )
-    }
-
-    private func drawSplitSankeyFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-        let smallHeight = (size.height - Layout.spacerHeight) / 2
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(
-                x: leftX,
-                y: size.height / 2 - Layout.largeNodeHeight / 2
-            ),
-            bottomLeft: CGPoint(x: leftX, y: size.height / 2),
-            topRight: CGPoint(x: rightX, y: 0),
-            bottomRight: CGPoint(x: rightX, y: smallHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: size.height / 2),
-            bottomLeft: CGPoint(
-                x: leftX,
-                y: size.height / 2 + Layout.largeNodeHeight / 2
-            ),
-            topRight: CGPoint(x: rightX, y: size.height - smallHeight),
-            bottomRight: CGPoint(x: rightX, y: size.height)
-        )
-    }
-
-    private func drawTripleSplitSankeyFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-
-        let totalGap = Layout.spacerHeight * 2
-        let segmentHeight = (size.height - totalGap) / 3
-        let midY = size.height / 2
-        let leftTop = midY - Layout.largeNodeHeight / 2
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: leftTop),
-            bottomLeft: CGPoint(x: leftX, y: leftTop + Layout.largeNodeHeight / 3),
-            topRight: CGPoint(x: rightX, y: 0),
-            bottomRight: CGPoint(x: rightX, y: segmentHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: leftTop + Layout.largeNodeHeight / 3),
-            bottomLeft: CGPoint(x: leftX, y: leftTop + (2 * Layout.largeNodeHeight / 3)),
-            topRight: CGPoint(x: rightX, y: segmentHeight + Layout.spacerHeight),
-            bottomRight: CGPoint(x: rightX, y: (2 * segmentHeight) + Layout.spacerHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: leftTop + (2 * Layout.largeNodeHeight / 3)),
-            bottomLeft: CGPoint(x: leftX, y: leftTop + Layout.largeNodeHeight),
-            topRight: CGPoint(x: rightX, y: (2 * segmentHeight) + (2 * Layout.spacerHeight)),
-            bottomRight: CGPoint(x: rightX, y: size.height)
-        )
-    }
-
-    private func drawSimpleFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 0),
-            bottomLeft: CGPoint(x: leftX, y: size.height),
-            topRight: CGPoint(x: rightX, y: 0),
-            bottomRight: CGPoint(x: rightX, y: size.height)
-        )
-    }
-
-    private func drawTopHalfToCenteredSimpleFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-        let nodeHeight = (size.height - Layout.spacerHeight) / 2
-
-        let rightNodeTop = (size.height - nodeHeight) / 2
-        let rightNodeBottom = rightNodeTop + nodeHeight
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 0),
-            bottomLeft: CGPoint(x: leftX, y: nodeHeight),
-            topRight: CGPoint(x: rightX, y: rightNodeTop),
-            bottomRight: CGPoint(x: rightX, y: rightNodeBottom)
-        )
-    }
-
-    private func drawTopHalfToSplitSankeyFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-        let nodeHeight = (size.height - Layout.spacerHeight) / 2
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 0),
-            bottomLeft: CGPoint(x: leftX, y: nodeHeight / 2),
-            topRight: CGPoint(x: rightX, y: 0),
-            bottomRight: CGPoint(x: rightX, y: nodeHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: nodeHeight / 2),
-            bottomLeft: CGPoint(x: leftX, y: nodeHeight),
-            topRight: CGPoint(x: rightX, y: size.height - nodeHeight),
-            bottomRight: CGPoint(x: rightX, y: size.height)
-        )
-    }
-
-    private func drawTopHalfToTripleSplitSankeyFlow(context: GraphicsContext, size: CGSize) {
-        let leftX = Layout.nodeWidth + Layout.gap
-        let rightX = size.width - Layout.nodeWidth - Layout.gap
-        let leftNodeHeight = (size.height - Layout.spacerHeight) / 2
-
-        let totalGap = Layout.spacerHeight * 2
-        let segmentHeight = (size.height - totalGap) / 3
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 0),
-            bottomLeft: CGPoint(x: leftX, y: leftNodeHeight / 3),
-            topRight: CGPoint(x: rightX, y: 0),
-            bottomRight: CGPoint(x: rightX, y: segmentHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: leftNodeHeight / 3),
-            bottomLeft: CGPoint(x: leftX, y: 2 * leftNodeHeight / 3),
-            topRight: CGPoint(x: rightX, y: segmentHeight + Layout.spacerHeight),
-            bottomRight: CGPoint(x: rightX, y: (2 * segmentHeight) + Layout.spacerHeight)
-        )
-
-        drawTube(
-            context: context,
-            topLeft: CGPoint(x: leftX, y: 2 * leftNodeHeight / 3),
-            bottomLeft: CGPoint(x: leftX, y: leftNodeHeight),
-            topRight: CGPoint(x: rightX, y: (2 * segmentHeight) + (2 * Layout.spacerHeight)),
-            bottomRight: CGPoint(x: rightX, y: size.height)
-        )
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .frame(height: 15)
     }
 
     /// Draws a unified curved "tube" between four specific corners
@@ -703,40 +246,10 @@ struct NodeView: View {
 }
 
 #Preview {
-    NodeView(icon: "battery.100.bolt", value: 36.5, isLeftSide: true).frame(
-        height: 100
-    )
-}
-
-#Preview {
-    let items: [(PowerSource, Bool, Double, Double, Double, Double, [Double])] = [
-        (.both, false, -20.16, 36.0, 56.16, 0, []),
-        (.acAdapter, true, 20.0, 30.0, 7.0, 3.0, [3.0]),
-        (.battery, false, -18.63, 0.0, 18.63, 0, []),
-        (.acAdapter, false, 0.0, 25.0, 11.0, 14.0, [9.0, 5.0]),
-        (.acAdapter, false, 23, 39, 16, 0, []),
-    ]
-    LazyVGrid(
-        columns: [
-            GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()),
-        ],
-        spacing: 16
-    ) {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-            PowerSankeyView(
-                powerSource: item.0,
-                isCharging: item.1,
-                batteryPower: item.2,
-                adapterPower: item.3,
-                systemPower: item.4,
-                outputPower: item.5,
-                outputPortPowers: item.6,
-                outputIcons: [],
-                adapterConnected: true
-            )
-            .frame(height: 125)
+    VStack {
+        ForEach([0.0, 17, -8, -15], id: \.self) { battery in
+            PowerSankeyView(flow: PowerFlow(adapter: battery == -8 ? 0 : 30, battery: battery,
+                                            ports: battery == 17 ? [3, 2] : [], processor: 4))
         }
-    }
-    .padding(12)
-    .frame(width: 900)
+    }.frame(width: 300)
 }

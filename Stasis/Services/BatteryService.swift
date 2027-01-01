@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 import Observation
 import os.log
@@ -195,6 +196,7 @@ class BatteryService {
         confirmationSamples: 2
     )
     private var latestIOKitIsCharging: Bool = false
+    @ObservationIgnored private var processorSampler: ProcessorPowerSampler?
     private var isSMCPollInFlight: Bool = false
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
@@ -299,6 +301,9 @@ class BatteryService {
         }
 
         logger.info("Enabling fast SMC polling")
+        if Defaults[.showPowerDistribution] {
+            processorSampler = ProcessorPowerSampler()
+        }
         ioKitService.setFastRefresh(true)
         confirmationPollTask?.cancel()
         confirmationPollTask = nil
@@ -363,6 +368,7 @@ class BatteryService {
         logger.info("Disabling fast SMC polling")
         smcPollTask?.cancel()
         smcPollTask = nil
+        processorSampler = nil
         ioKitService.setFastRefresh(false)
     }
 
@@ -445,12 +451,16 @@ class BatteryService {
         async let adapterData = fetchSMCAdapterData()
 
         guard let batteryReading = await batteryData, let adapterReading = await adapterData else {
+            metrics.hasPowerReading = false
+            metrics.processorPower = nil
             logger.error("No helper available for SMC battery polling")
             return
         }
         xpcManager.markHealthy()
 
         var updatedBattery = metrics
+        updatedBattery.hasPowerReading = true
+        updatedBattery.processorPower = processorSampler?.watts()
         updatedBattery.batteryVoltage = batteryReading.batteryVoltage
         updatedBattery.batteryCurrent = batteryReading.batteryCurrent
         updatedBattery.batteryPower = batteryReading.batteryPower
@@ -488,6 +498,8 @@ class BatteryService {
             adapterUpdate.adapterConnected != adapterMetrics.adapterConnected
 
         var updatedBattery = newBatteryMetrics
+        updatedBattery.hasPowerReading = !connectionChanged && metrics.hasPowerReading
+        updatedBattery.processorPower = connectionChanged ? nil : metrics.processorPower
         updatedBattery.batteryVoltage = metrics.batteryVoltage
         updatedBattery.batteryCurrent = metrics.batteryCurrent
         updatedBattery.batteryPower = metrics.batteryPower
