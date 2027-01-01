@@ -83,6 +83,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         IOObjectRelease(batteryIOService)
 
+        LaunchAtLoginService.shared.reconcileAtLaunch(wasEnabled: Defaults[.launchAtLogin])
         StasisShortcutsProvider.updateAppShortcutParameters()
 
         NSAppleEventManager.shared().setEventHandler(

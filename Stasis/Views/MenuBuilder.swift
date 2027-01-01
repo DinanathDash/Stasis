@@ -304,7 +304,6 @@ class MenuBuilder {
             }
 
             Self.setManageCharging(true)
-            Defaults[.launchAtLogin] = true
             LaunchAtLoginService.shared.setLaunchAtLogin(true)
 
             if helperStatus == .requiresApproval {

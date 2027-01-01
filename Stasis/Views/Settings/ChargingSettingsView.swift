@@ -485,7 +485,6 @@ struct ChargingSettingsView: View {
                 }
                 if helperManager.helperStatus == .installed {
                     manageCharging = true
-                    Defaults[.launchAtLogin] = true
                     LaunchAtLoginService.shared.setLaunchAtLogin(true)
                 } else if helperManager.helperStatus == .requiresApproval {
                     manageCharging = true
@@ -523,7 +522,6 @@ struct ChargingSettingsView: View {
                 )
             }
             manageCharging = true
-            Defaults[.launchAtLogin] = true
             LaunchAtLoginService.shared.setLaunchAtLogin(true)
 
             NSAlert.show(

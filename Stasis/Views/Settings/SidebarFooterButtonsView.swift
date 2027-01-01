@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 private nonisolated final class ResetProcessBox: @unchecked Sendable {
@@ -46,9 +45,7 @@ enum AppResetHelper {
             StasisLogger.error("Failed to uninstall charging helper: \(error.localizedDescription)")
         }
 
-        // Disable launch at login and actively unregister to clear OS cache
         LaunchAtLoginService.shared.setLaunchAtLogin(false)
-        try? await SMAppService.mainApp.unregister()
 
         // Remove all persisted defaults for this app bundle
         let bundleID = Bundle.main.bundleIdentifier ?? "com.dinanathdash.stasis"
