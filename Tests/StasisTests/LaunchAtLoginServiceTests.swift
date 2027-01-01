@@ -4,6 +4,7 @@ import XCTest
 
 @MainActor
 final class LaunchAtLoginServiceTests: XCTestCase {
+    @MainActor
     private final class Item {
         var status: SMAppService.Status = .notRegistered
         var saved: Bool?

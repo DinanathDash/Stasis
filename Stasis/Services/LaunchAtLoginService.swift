@@ -38,8 +38,10 @@ final class LaunchAtLoginService {
     }
 
     func reconcileAtLaunch(wasEnabled: Bool) {
+        let current = readStatus()
+        logger.info("Launch at login: saved=\(wasEnabled), macOS status=\(current.rawValue)")
         // Only recover a missing registration. An item awaiting approval belongs to macOS.
-        if wasEnabled && readStatus() == .notRegistered {
+        if wasEnabled && current == .notRegistered {
             setLaunchAtLogin(true)
         } else {
             refresh()
