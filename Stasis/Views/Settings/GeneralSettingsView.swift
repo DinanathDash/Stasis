@@ -1,9 +1,12 @@
+import AppKit
+import Combine
 import Defaults
+import ServiceManagement
 import SwiftUI
 
 struct GeneralSettingsView: View {
     var scrollRequest: SettingsScrollRequest? = nil
-    @Default(.launchAtLogin) var launchAtLogin
+    private let loginService = LaunchAtLoginService.shared
     @Default(.showBatteryGraphicInStatusIcon) var showBatteryGraphicInStatusIcon
     @Default(.batteryPercentageVisibility) var batteryPercentageVisibility
     @Default(.showBatteryStateInStatusIcon) var showBatteryStateInStatusIcon
@@ -17,7 +20,25 @@ struct GeneralSettingsView: View {
         ScrollViewReader { proxy in
             Form {
                 Section("Startup") {
-                    Toggle("Launch at login", isOn: $launchAtLogin)
+                    Toggle("Launch at login", isOn: Binding(
+                        get: { loginService.isEnabled },
+                        set: { loginService.setLaunchAtLogin($0) }
+                    ))
+                    .disabled(loginService.status == .requiresApproval)
+
+                    if loginService.status == .requiresApproval {
+                        LabeledContent {
+                            Button("Open Settings") {
+                                SMAppService.openSystemSettingsLoginItems()
+                            }
+                        } label: {
+                            Text("Approve Stasis in System Settings → Login Items to continue.")
+                        }
+                    }
+                    if let message = loginService.errorMessage {
+                        Text(verbatim: message)
+                            .foregroundStyle(.red)
+                    }
                 }
                 .id(SettingsSectionID.generalStartup)
 
@@ -85,8 +106,9 @@ struct GeneralSettingsView: View {
             .scrollEdgeEffectStyleSoftIfAvailable()
             .settingsScrollSync(scrollRequest, using: proxy)
         }
-        .onChange(of: launchAtLogin) { _, newValue in
-            LaunchAtLoginService.shared.setLaunchAtLogin(newValue)
+        .onAppear { loginService.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginService.refresh()
         }
     }
 }
