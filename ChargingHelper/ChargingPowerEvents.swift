@@ -86,6 +86,7 @@ enum ChargingPowerEvents {
     }
 
     static func wakeFromSleep() {
+        guard isRunning else { return }
         // Force evaluation on wake
         _ = evaluateState()
     }
@@ -93,6 +94,8 @@ enum ChargingPowerEvents {
     static func stop() {
         guard isRunning else { return }
         isRunning = false
+        chargingMode = .standard
+        sailingLatch.reset()
         if notify_is_valid_token(powerToken) {
             notify_cancel(powerToken)
         }
@@ -129,15 +132,17 @@ enum ChargingPowerEvents {
         return evaluateState(force: true)
     }
 
-    static func settingsChanged() {
-        _ = evaluateState()
+    static func settingsChanged() -> (Bool, String?) {
+        evaluateState()
     }
 
     private static func handlePowerEvent() {
+        guard isRunning else { return }
         _ = evaluateState()
     }
 
     private static func handlePercentEvent() {
+        guard isRunning else { return }
         _ = evaluateState()
     }
 
@@ -147,6 +152,23 @@ enum ChargingPowerEvents {
 
         defer {
             ChargingPowerState.syncMagSafeState(percent: percent)
+        }
+
+        let connected = IOKitHelper.isDrawingUnlimitedPower()
+
+        // Release ownership before heat or discharge overrides can set a ceiling.
+        // A simulated adapter disconnect during force discharge is still managed.
+        if ChargingPowerState.nativeMode,
+           !ChargingSettings.manageCharging ||
+           (!connected && !ChargingPowerState.isPowerAdapterDisabled()) {
+            chargingMode = .standard
+            sailingLatch.reset()
+            ChargingPowerState.heatProtectionActive = false
+            let adapter = ChargingPowerState.enablePowerAdapter()
+            let charging = ChargingPowerState.enableCharging()
+            let restored = ChargingPowerState.releaseNativeLimit()
+            if !restored.0 { return restored }
+            return adapter.0 ? charging : adapter
         }
 
         // Heat Protection
@@ -160,7 +182,8 @@ enum ChargingPowerEvents {
             if ChargingPowerState.nativeMode {
                 // macOS 27: raise the PowerUI ceiling to (at least) current percent so the
                 // firmware stops accepting charge now, without snapping below it into discharge.
-                ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+                let result = ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+                guard result.0 else { return result }
                 _ = ChargingPowerState.enablePowerAdapter(force: force)
                 return ChargingPowerState.disableCharging(force: force)
             } else {
@@ -181,18 +204,14 @@ enum ChargingPowerEvents {
         // Charging Management Off
         if !ChargingSettings.manageCharging {
             sailingLatch.reset()
-            if ChargingPowerState.nativeMode {
-                ChargingPowerState.applyNativeLimit(100)
-            }
             _ = ChargingPowerState.enablePowerAdapter(force: force)
             return ChargingPowerState.enableCharging(force: force)
         }
 
         // Disconnected
         let limit = ChargingSettings.chargeLimit
-        let isUnlimited = IOKitHelper.isDrawingUnlimitedPower()
 
-        if !isUnlimited {
+        if !connected {
             chargingMode = .standard
             sailingLatch.reset()
             return ChargingPowerState.disableCharging(force: force)
@@ -278,7 +297,8 @@ enum ChargingPowerEvents {
 
         if percent >= limit {
             if chargingMode == .toFull, percent < 100 {
-                ChargingPowerState.applyNativeLimit(100)
+                let result = ChargingPowerState.applyNativeLimit(100)
+                guard result.0 else { return result }
                 _ = ChargingPowerState.enablePowerAdapter(force: force)
                 return ChargingPowerState.enableCharging(force: force)
             } else {
@@ -288,15 +308,18 @@ enum ChargingPowerEvents {
                 // BELOW the current percentage (which would make the firmware actively discharge).
                 if ChargingSettings.automaticDischarge, percent > limit {
                     if ChargingPowerState.isPowerAdapterDisabled() || Int(percent) > Int(limit) + Int(microChargeDeadbandPercent) {
-                        _ = ChargingPowerState.disablePowerAdapter(force: force)
+                        let result = ChargingPowerState.disablePowerAdapter(force: force)
+                        guard result.0 else { return result }
                     } else {
                         // Inside deadband (e.g. 86). Quietly set native limit to the target limit
                         // so firmware handles the 1% overshoot. We do not call enablePowerAdapter()
                         // to avoid snapping the ceiling up to 90%, since powerDisabled is already false.
-                        ChargingPowerState.applyNativeLimit(Int(limit))
+                        let result = ChargingPowerState.applyNativeLimit(Int(limit))
+                        guard result.0 else { return result }
                     }
                 } else {
-                    ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+                    let result = ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+                    guard result.0 else { return result }
                     _ = ChargingPowerState.enablePowerAdapter(force: force)
                 }
                 return ChargingPowerState.disableCharging(force: force)
@@ -304,7 +327,8 @@ enum ChargingPowerEvents {
         } else if shouldPauseForSailing {
             // Sailing zone
             // Raise the ceiling to (at least) current percent to pause charging without draining
-            ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+            let result = ChargingPowerState.applyNativePauseCeiling(atLeast: Int(percent))
+            guard result.0 else { return result }
             _ = ChargingPowerState.enablePowerAdapter(force: force)
             if ChargingPowerState.isChargingDisabled() {
                 ChargingPowerState.syncMagSafeState(percent: percent)
@@ -313,7 +337,8 @@ enum ChargingPowerEvents {
             return ChargingPowerState.disableCharging(force: force)
         } else {
             // Below threshold, sailing off, or climbing to limit before latching: charge to limit
-            ChargingPowerState.applyNativeLimit(Int(limit))
+            let result = ChargingPowerState.applyNativeLimit(Int(limit))
+            guard result.0 else { return result }
             _ = ChargingPowerState.enablePowerAdapter(force: force)
             return ChargingPowerState.enableCharging(force: force)
         }

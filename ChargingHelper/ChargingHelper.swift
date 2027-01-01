@@ -46,8 +46,8 @@ final class ChargingHelper: NSObject, ChargingHelperProtocol, @unchecked Sendabl
         Task { @MainActor in
             ChargingSettings.setSettings(settings: settings)
             ChargingPowerState.syncSleepState()
-            ChargingPowerEvents.settingsChanged()
-            reply(true, nil)
+            let result = ChargingPowerEvents.settingsChanged()
+            reply(result.0, result.1)
         }
     }
 
@@ -111,8 +111,8 @@ final class ChargingHelper: NSObject, ChargingHelperProtocol, @unchecked Sendabl
             UserDefaults.standard.removeObject(forKey: "manageCharging")
             UserDefaults.standard.synchronize()
             ChargingPowerEvents.chargingMode = .standard
-            ChargingPowerState.restoreDefaults()
-            reply(true, nil)
+            let result = ChargingPowerState.restoreDefaults()
+            reply(result.0, result.1)
         }
     }
 

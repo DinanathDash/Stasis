@@ -39,20 +39,8 @@ enum ChargingPowerState {
                 let session = NativeChargeSession(backend: backend)
                 nativeSession = session
                 logger.info("PowerUI backend ready — using native charge control (macOS 27+)")
-                // Recover from crash: restore journaled limit before applying management
-                do { try session.restore() } catch {
-                    logger.error("PowerUI recovery failed: \(error.localizedDescription)")
-                }
-                // Sync to configured limit if management is active
-                if ChargingSettings.manageCharging {
-                    do {
-                        let limit = Int(ChargingSettings.chargeLimit)
-                        try session.apply(snapToPowerUI(limit, session: session))
-                        logger.info("PowerUI synced charge limit to \(limit)% on startup")
-                    } catch {
-                        logger.error("PowerUI startup sync failed: \(error.localizedDescription)")
-                }
-                }
+                // start() evaluates once with the current settings and adapter state.
+                // Keep the original journal across managed daemon restarts.
             } catch {
                 logger.warning("CHLT key present but PowerUI unavailable (\(error.localizedDescription)) — falling back to SMC inhibit path")
             }
@@ -113,6 +101,7 @@ enum ChargingPowerState {
     @discardableResult
     static func applyNativeLimit(_ limit: Int) -> (Bool, String?) {
         guard let session = nativeSession else { return (false, "No native session") }
+        guard ChargingSettings.manageCharging else { return (false, "Charging management is off") }
         let snapped = snapToPowerUI(limit, session: session)
         do {
             try session.apply(snapped)
@@ -209,18 +198,14 @@ enum ChargingPowerState {
         // ALWAYS use real SMC force discharge if available (even in macOS 27 nativeMode)
         if battery.capabilities.forceDischargeControl {
             do {
+                if nativeMode {
+                    let result = applyNativeLimit(Int(ChargingSettings.chargeLimit))
+                    guard result.0 else { return result }
+                }
                 try battery.setForceDischarging(true)
                 powerDisabled = true
                 logger.debug("[Hybrid] SMC force discharging actively engaged")
                 syncSleepState()
-
-                // If nativeMode, also sync the PowerUI ceiling to the configured limit — the
-                // actual target of this discharge — not the current (drifting) percent, which
-                // would otherwise visibly march the ceiling through intermediate steps as the
-                // battery falls (e.g. 90% then 85%) instead of showing the real target directly.
-                if nativeMode {
-                    let _ = applyNativeLimit(Int(ChargingSettings.chargeLimit))
-                }
 
                 return (true, nil)
             } catch {
@@ -235,7 +220,8 @@ enum ChargingPowerState {
         // not just a display sync, since there's no real CHIE to do the discharging).
         if nativeMode {
             let limit = Int(ChargingSettings.chargeLimit)
-            let _ = applyNativeLimit(limit)
+            let result = applyNativeLimit(limit)
+            guard result.0 else { return result }
             powerDisabled = true
             logger.info("[macOS 27] Force discharge approximated — PowerUI limit set to \(limit)%")
             syncSleepState()
@@ -263,18 +249,7 @@ enum ChargingPowerState {
                 
                 syncSleepState()
 
-                if nativeMode {
-                    // Never blindly reapply the raw configured limit here — if the battery is
-                    // still even 1% above it when discharge ends (timing lag is normal), that
-                    // would set the ceiling below the current percent and immediately trigger
-                    // another round of active discharge. Only drop to the exact limit once the
-                    // battery has actually reached (or is below) it.
-                    let limit = Int(ChargingSettings.chargeLimit)
-                    let (percent, _) = IOKitHelper.getPercentRemaining()
-                    ChargingPowerState.applyNativePauseCeiling(atLeast: max(limit, Int(percent)))
-                    logger.info("[macOS 27] Force discharge ended — PowerUI ceiling restored (limit \(limit)%, percent \(percent)%)")
-                }
-
+                // The event evaluator owns the ceiling, including top-up and heat overrides.
                 return (true, nil)
             } catch {
                 logger.error("Failed to enable power adapter (Hybrid): \(error.localizedDescription)")
@@ -283,13 +258,8 @@ enum ChargingPowerState {
         }
 
         // ── macOS 27 (PowerUI) Fallback if CHIE is missing ──────────────────────
-        // Restore PowerUI ceiling — same rule: never drop it below the current percent.
         if nativeMode {
-            let limit = Int(ChargingSettings.chargeLimit)
-            let (percent, _) = IOKitHelper.getPercentRemaining()
-            let _ = applyNativePauseCeiling(atLeast: max(limit, Int(percent)))
             powerDisabled = false
-            logger.info("[macOS 27] Force discharge ended — PowerUI ceiling restored (limit \(limit)%, percent \(percent)%)")
             syncSleepState()
             return (true, nil)
         }
@@ -335,18 +305,20 @@ enum ChargingPowerState {
         }
     }
 
-    static func restoreDefaults() {
-        heatProtectionActive = false
-
-        // ── macOS 27: Restore original PowerUI limit via journal ─────────────────
-        if nativeMode, let session = nativeSession {
-            do {
-                try session.restore()
-                logger.info("[macOS 27] PowerUI limit restored to journaled original on quit")
-            } catch {
-                logger.error("[macOS 27] PowerUI restore failed: \(error.localizedDescription)")
-            }
+    static func releaseNativeLimit() -> (Bool, String?) {
+        do {
+            try nativeSession?.restore()
+            return (true, nil)
+        } catch {
+            logger.error("PowerUI restore failed: \(error.localizedDescription)")
+            return (false, error.localizedDescription)
         }
+    }
+
+    @discardableResult
+    static func restoreDefaults() -> (Bool, String?) {
+        heatProtectionActive = false
+        let result = releaseNativeLimit()
 
         // Disable force discharge & charging inhibit directly without calling
         // enableCharging()/enablePowerAdapter(), which would re-assert PowerUI
@@ -373,6 +345,7 @@ enum ChargingPowerState {
         GlobalSleep.forceRestore()
         sleepDisabledByStasis = false
         _ = manageMagsafeLED(target: MagSafeLEDState.reset.rawValue)
+        return result
     }
 }
 
