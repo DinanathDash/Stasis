@@ -54,6 +54,23 @@ class ChargeManager {
         }
     }
 
+    func requestChargeLimit(_ value: Int) -> String {
+        let capabilities = batteryService.deviceCapabilities
+        let choices = capabilities.chargeLimits
+        guard !choices.isEmpty else { return String(localized: "Charge management is not supported on this device.") }
+        guard choices.contains(value) else {
+            let options = capabilities.nativeMode ? choices.map { $0.formattedPercentage }.joined(separator: ", ") : "50–100%"
+            return String(localized: "Unsupported charge limit. Available on this Mac: \(options)")
+        }
+        guard !capabilities.dischargeOnlyFallback || Defaults[.automaticDischarge] else {
+            return String(localized: "Enable Automatic Discharge to enforce a limit on this Mac.")
+        }
+        Defaults[.chargeLimit] = value
+        Defaults[.manageCharging] = true
+        forceSyncSettings()
+        return String(localized: "Requested a charge limit of \(value.formattedPercentage).")
+    }
+
     func forceSyncSettings() {
         syncSettingsToDaemon()
     }

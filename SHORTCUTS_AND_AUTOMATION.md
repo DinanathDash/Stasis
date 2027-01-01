@@ -14,6 +14,8 @@ By using Stasis's **`stasis://` URL Scheme**, you bypass these restrictions enti
 
 ## 2. Using Stasis in Apple's Shortcuts App
 
+For **Set Charge Limit**, check the available percentages in Charging settings. Native charging accepts only the steps reported by macOS. Legacy charge control accepts whole percentages from 50 through 100. On Macs with discharge-only control, enable Automatic Discharge first. An unsupported request leaves the previous target unchanged. A saved target is a request to the helper and does not guarantee that the battery will immediately reach that percentage.
+
 You can build custom workflows in the macOS **Shortcuts** app in just a few clicks:
 
 1. Open the **Shortcuts** app on your Mac.

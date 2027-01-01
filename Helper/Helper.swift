@@ -55,19 +55,20 @@ final class Helper: NSObject, HelperProtocol {
         }
     }
 
-    func getCapabilities(reply: @escaping @Sendable (Bool, Bool, Bool, Bool, Bool, Bool) -> Void) {
+    func getCapabilities(reply: @escaping @Sendable (Bool, Bool, Bool, Bool, Bool, Bool, Data) -> Void) {
         do {
             let battery = try SMCBattery.probe()
             let adapter = try SMCAdapter.probe()
 
             // macOS 27: check if PowerUI framework is available (no root needed)
-            let powerUIAvailable = (try? PowerUIChargeBackend()) != nil
+            let nativeLimits = battery.capabilities.nativeChargeLimitControl
+                ? (try? PowerUIChargeBackend().limits) ?? [] : []
+            let powerUIAvailable = !nativeLimits.isEmpty
 
             // chargingControl = true if we can stop/control charging via ANY mechanism:
             // - Legacy macOS 26: inhibitChargeControl (CH0C/CHTE)
             // - macOS 27 (CHLT present): PowerUISmartChargeClient
             let chargingControl = battery.capabilities.inhibitChargeControl
-                || battery.capabilities.nativeChargeLimitControl
                 || powerUIAvailable
 
             let adapterControl = battery.capabilities.forceDischargeControl
@@ -87,11 +88,12 @@ final class Helper: NSObject, HelperProtocol {
                 adapter.capabilities.magSafeControl,
                 adapter.capabilities.magSafeControl,
                 powerUIAvailable,
-                dischargeOnlyFallback
+                dischargeOnlyFallback,
+                Data(nativeLimits.map(UInt8.init))
             )
         } catch {
             logger.error("Failed to probe capabilities: \(error.localizedDescription)")
-            reply(false, false, false, false, false, false)
+            reply(false, false, false, false, false, false, Data())
         }
     }
 }

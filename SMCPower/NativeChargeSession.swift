@@ -156,26 +156,6 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
         }
 
         var error: NSError?
-        let enabledSel = NSSelectorFromString("isMCLCurrentlyEnabled:")
-        typealias Enabled = @convention(c) (AnyObject, Selector, ErrorPointer) -> UInt
-        let isEnabled = unsafeBitCast(client.method(for: enabledSel), to: Enabled.self)(client, enabledSel, &error)
-        guard error == nil else { throw NativeChargeError.unavailable }
-        
-        if isEnabled == 0 {
-            error = nil
-            let enableSel = NSSelectorFromString("enableMCL:")
-            typealias Enable = @convention(c) (AnyObject, Selector, ErrorPointer) -> Bool
-            if client.responds(to: enableSel) {
-                let success = unsafeBitCast(client.method(for: enableSel), to: Enable.self)(client, enableSel, &error)
-                if !success || error != nil {
-                    Self.logger.error("Failed to enable MCL. OS native limit might not be respected.")
-                } else {
-                    Self.logger.info("MCL was disabled in system settings; successfully enabled it.")
-                }
-            }
-        }
-
-        error = nil
         let availSel = NSSelectorFromString("availableChargeLimitsWithError:")
         typealias Available = @convention(c) (AnyObject, Selector, ErrorPointer) -> Unmanaged<AnyObject>?
         let values = unsafeBitCast(client.method(for: availSel), to: Available.self)(
@@ -185,10 +165,23 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
 
         limits = values.map(\.intValue).filter { (80...100).contains($0) }.sorted()
         guard limits.contains(80), limits.contains(100) else { throw NativeChargeError.unavailable }
+        try requireEnabled()
         Self.logger.info("PowerUI backend ready. Limits: \(self.limits)")
     }
 
+    private func requireEnabled() throws {
+        var error: NSError?
+        let enabledSel = NSSelectorFromString("isMCLCurrentlyEnabled:")
+        typealias Enabled = @convention(c) (AnyObject, Selector, ErrorPointer) -> UInt
+        let isEnabled = unsafeBitCast(client.method(for: enabledSel), to: Enabled.self)(client, enabledSel, &error)
+        if let error { throw error }
+
+        // Capability probes must never enable a disabled system feature.
+        guard isEnabled != 0 else { throw NativeChargeError.unavailable }
+    }
+
     public func readLimit() throws -> Int {
+        try requireEnabled()
         let sel = NSSelectorFromString("getMCLLimitWithError:")
         typealias Read = @convention(c) (AnyObject, Selector, ErrorPointer) -> UInt8
         var error: NSError?
@@ -201,6 +194,7 @@ public final class PowerUIChargeBackend: NativeChargeBackend {
     }
 
     public func writeLimit(_ value: Int) throws {
+        try requireEnabled()
         guard limits.contains(value) else { throw NativeChargeError.unsupportedLimit }
         let sel = NSSelectorFromString("setMCLLimit:error:")
         typealias Write = @convention(c) (AnyObject, Selector, UInt8, ErrorPointer) -> Bool

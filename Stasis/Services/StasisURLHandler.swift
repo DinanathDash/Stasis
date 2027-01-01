@@ -105,12 +105,8 @@ final class StasisURLHandler: NSObject, UNUserNotificationCenterDelegate {
             showNotification(title: String(localized: "Stasis Battery Status"), message: statusString)
 
         case "charge-limit", "set-charge-limit", "limit":
-            let targetValue = getIntParam(key: "value", fallback: Defaults[.chargeLimit])
-            let clampedLimit = min(max(targetValue, 50), 100)
-            Defaults[.chargeLimit] = clampedLimit
-            Defaults[.manageCharging] = true
-            chargeManager.forceSyncSettings()
-            showNotification(title: String(localized: "Stasis Charge Limit"), message: String(localized: "Charge limit set to \(clampedLimit.formattedPercentage) (Managed Charging enabled)."))
+            let message = chargeManager.requestChargeLimit(Int(params["value"] ?? "") ?? -1)
+            showNotification(title: String(localized: "Stasis Charge Limit"), message: message)
 
         case "topup", "toggle-top-up":
             let targetState = getBoolParam(key: "enable", defaultValue: chargeManager.chargeLimitOverrideActive)
