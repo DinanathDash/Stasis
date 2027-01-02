@@ -791,7 +791,7 @@ class MenuViewModel {
                 : String(localized: "Power Adapter")
         case .both:
             return hasCapacity
-                ? String(localized: "Battery & Power Adapter (\(adapterCapacityWatts) W)")
+                ? String(localized: "Battery + Adapter (\(adapterCapacityWatts) W)")
                 : String(localized: "Battery & Power Adapter")
         }
     }
