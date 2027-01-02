@@ -57,11 +57,11 @@ struct ChargingSettingsView: View {
     }
 
     private var sailingResumePercentage: Int {
-        chargeLimit - sailingModeLimit
+        (capabilities.effectiveChargeLimit(chargeLimit) ?? chargeLimit) - sailingModeLimit
     }
 
     private var nativeThresholds: [Int] {
-        capabilities.chargeLimits.filter { $0 < chargeLimit }.map { chargeLimit - $0 }.sorted()
+        capabilities.nativeSailingDrops(for: chargeLimit)
     }
 
     private func clampedSailingModeLimit() -> Int {
@@ -71,15 +71,29 @@ struct ChargingSettingsView: View {
 
     @State private var enteredLimit = ""
 
+    private func chargeLimitSlider(_ choices: [Int]) -> some View {
+        let selection = Binding<Double>(
+            get: {
+                let target = capabilities.effectiveChargeLimit(chargeLimit) ?? chargeLimit
+                return Double(choices.firstIndex(of: target) ?? 0)
+            },
+            set: { position in
+                let index = Int(position.rounded())
+                guard choices.indices.contains(index) else { return }
+                chargeLimit = choices[index]
+            }
+        )
+        return Slider(value: selection, in: 0...Double(choices.count - 1), step: 1)
+    }
+
     @ViewBuilder private var chargeLimitControl: some View {
         let choices = capabilities.chargeLimits
+        let draft = Int(enteredLimit)
+        let valid = draft.map { choices.contains($0) } ?? false
         if choices.count > 1 {
             LabeledContent("Charge limit") {
                 HStack(spacing: 8) {
-                    Slider(value: Binding(
-                        get: { Double(choices.lastIndex { $0 <= chargeLimit } ?? 0) },
-                        set: { chargeLimit = choices[Int($0.rounded())] }
-                    ), in: 0...Double(choices.count - 1), step: 1)
+                    chargeLimitSlider(choices)
                     TextField("Charge limit", text: $enteredLimit)
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
@@ -87,32 +101,33 @@ struct ChargingSettingsView: View {
                         .frame(width: 46)
                         .onSubmit { commitLimit() }
                         .onExitCommand { enteredLimit = String(chargeLimit) }
-                    Text("%")
+                    Text(verbatim: NumberFormatter().percentSymbol ?? "%")
                     Button("Apply") { commitLimit() }
-                        .disabled(!choices.contains(Int(enteredLimit) ?? -1) || Int(enteredLimit) == chargeLimit)
+                        .disabled(!valid || draft == chargeLimit)
                 }
             }
             .onAppear { enteredLimit = String(chargeLimit) }
             .onChange(of: chargeLimit) { _, value in enteredLimit = String(value) }
 
-            if capabilities.nativeMode {
-                Text("Available on this Mac: \(choices.map { $0.formattedPercentage }.joined(separator: ", "))")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Choose 50–100% in 1% steps.").foregroundStyle(.secondary)
+            HStack {
+                Text("Available limits: \(PercentageFormatter.supportedLimits(choices))")
+                if !capabilities.nativeMode {
+                    Spacer()
+                    Text("Steps of \(1.formattedPercentage)")
+                }
             }
-            if !choices.contains(chargeLimit), let effective = capabilities.effectiveChargeLimit(chargeLimit) {
-                Text("Saved limit \(chargeLimit.formattedPercentage) is unsupported. The helper targets \(effective.formattedPercentage).")
-                    .foregroundStyle(.orange)
-            } else if !choices.contains(Int(enteredLimit) ?? -1) {
-                Text("Unsupported percentage. Target remains \(chargeLimit.formattedPercentage).")
-                    .foregroundStyle(.orange)
-            }
-            if choices.contains(chargeLimit), Int(enteredLimit) != chargeLimit, choices.contains(Int(enteredLimit) ?? -1) {
-                Text("Current target: \(chargeLimit.formattedPercentage)").foregroundStyle(.secondary)
+            .foregroundStyle(.secondary)
+            if let effective = capabilities.effectiveChargeLimit(chargeLimit) {
+                if effective != chargeLimit || !valid {
+                    Text("Unsupported limit. Current target: \(effective.formattedPercentage)")
+                        .foregroundStyle(.orange)
+                } else if draft != chargeLimit {
+                    Text("Current target: \(effective.formattedPercentage)")
+                        .foregroundStyle(.secondary)
+                }
             }
             if !helperManager.isInstalled || chargeManager.daemonSyncError {
-                Text("The charging helper could not confirm the settings.").foregroundStyle(.orange)
+                Text("Daemon Error - Settings Not Synced").foregroundStyle(.orange)
             }
         } else {
             Text("Charge management is not supported on this device.")
@@ -233,7 +248,7 @@ struct ChargingSettingsView: View {
                 }
                 .id(SettingsSectionID.chargingSleepPrevention)
 
-                if capabilities.nativeMode && chargeLimit <= 80 {
+                if capabilities.nativeMode && nativeThresholds.isEmpty {
                     Section {
                         Text("Sailing mode requires a charge limit above 80% on this device.")
                             .foregroundStyle(.secondary)

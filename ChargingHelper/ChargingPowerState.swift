@@ -78,7 +78,7 @@ enum ChargingPowerState {
     /// Snap `limit` to the nearest supported PowerUI step at or below it.
     /// e.g. 82% → 80%, 87% → 85%, 100% → 100%.
     static func snapToPowerUI(_ limit: Int, session: NativeChargeSession) -> Int {
-        session.nearestLimit(atOrBelow: limit) ?? session.supportedLimits.min() ?? 80
+        DeviceCapabilities.effectiveChargeLimit(limit, supported: session.supportedLimits) ?? 80
     }
 
     static func isChargingDisabled() -> Bool {

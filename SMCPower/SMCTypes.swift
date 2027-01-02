@@ -40,10 +40,21 @@ public struct DeviceCapabilities: Sendable {
     public let nativeMode: Bool
     public let chargeLimits: [Int]
 
-    /// Mirrors the native helper's floor for preferences saved on another Mac.
-    public func effectiveChargeLimit(_ requested: Int) -> Int? {
-        chargeLimits.last { $0 <= requested } ?? chargeLimits.first
+    // A preference saved on another Mac may fall between the steps
+    // advertised by this one. Both the daemon and the UI need the same target.
+    public static func effectiveChargeLimit(_ requested: Int, supported: [Int]) -> Int? {
+        supported.filter { $0 <= requested }.max() ?? supported.min()
     }
+
+    public func effectiveChargeLimit(_ requested: Int) -> Int? {
+        Self.effectiveChargeLimit(requested, supported: chargeLimits)
+    }
+
+    public func nativeSailingDrops(for requested: Int) -> [Int] {
+        guard nativeMode, let target = effectiveChargeLimit(requested) else { return [] }
+        return chargeLimits.filter { $0 < target }.reversed().map { target - $0 }
+    }
+
     /// True when this Mac has no charge-inhibit key and no working native (PowerUI) limit —
     /// only force-discharge is available (macOS 15.8 with the new firmware). The charge limit
     /// can only be held by bouncing the AC adapter; it is not enforced unless automatic

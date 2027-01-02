@@ -24,13 +24,7 @@ enum ChargingSettings {
     static var chargeLimit: UInt8 {
         get {
             let val = defaults.integer(forKey: "chargeLimit")
-            let requested = val > 0 ? max(50, min(100, val)) : 80
-            // A saved target may predate native mode. Use the same supported
-            // ceiling for event comparisons, sailing and firmware writes.
-            if let session = ChargingPowerState.nativeSession {
-                return UInt8(ChargingPowerState.snapToPowerUI(requested, session: session))
-            }
-            return UInt8(requested)
+            return val > 0 ? UInt8(clamping: max(50, min(100, val))) : 80
         }
         set { defaults.set(newValue, forKey: "chargeLimit") }
     }

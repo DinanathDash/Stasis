@@ -8,7 +8,7 @@ struct SetChargeLimitIntent: AppIntent {
 
     @Parameter(
         title: "Limit (%)",
-        description: "A charge percentage supported by this Mac. See Charging settings for available limits.",
+        description: "Charge limit",
         default: 80
     )
     var limit: Int
@@ -21,7 +21,7 @@ struct SetChargeLimitIntent: AppIntent {
             throw CustomIntentError.stasisNotReady
         }
 
-        let message = chargeManager.requestChargeLimit(limit)
+        let message = try chargeManager.requestChargeLimit(limit)
         return .result(value: message, dialog: "\(message)")
     }
 }

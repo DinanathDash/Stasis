@@ -54,16 +54,22 @@ class ChargeManager {
         }
     }
 
-    func requestChargeLimit(_ value: Int) -> String {
+    struct ChargeLimitRequestError: LocalizedError {
+        let errorDescription: String?
+    }
+
+    func requestChargeLimit(_ value: Int?) throws -> String {
         let capabilities = batteryService.deviceCapabilities
         let choices = capabilities.chargeLimits
-        guard !choices.isEmpty else { return String(localized: "Charge management is not supported on this device.") }
-        guard choices.contains(value) else {
-            let options = capabilities.nativeMode ? choices.map { $0.formattedPercentage }.joined(separator: ", ") : "50–100%"
-            return String(localized: "Unsupported charge limit. Available on this Mac: \(options)")
+        guard !choices.isEmpty else {
+            throw ChargeLimitRequestError(errorDescription: String(localized: "Charge management is not supported on this device."))
+        }
+        guard let value, choices.contains(value) else {
+            let options = PercentageFormatter.supportedLimits(choices)
+            throw ChargeLimitRequestError(errorDescription: String(localized: "Unsupported charge limit. Available limits: \(options)"))
         }
         guard !capabilities.dischargeOnlyFallback || Defaults[.automaticDischarge] else {
-            return String(localized: "Enable Automatic Discharge to enforce a limit on this Mac.")
+            throw ChargeLimitRequestError(errorDescription: String(localized: "Your Mac's firmware can't pause charging directly on this macOS version. Turn on Automatic Discharge, or your charge limit won't be enforced."))
         }
         Defaults[.chargeLimit] = value
         Defaults[.manageCharging] = true
