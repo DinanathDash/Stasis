@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 import Observation
 import os.log
@@ -381,7 +382,9 @@ class BatteryService {
                     return
                 }
 
-                helper.readBatteryMetrics { batteryVoltage, batteryCurrent, batteryPower, errorMsg in
+                let includeProcessorPower = smcPollTask != nil && Defaults[.showPowerDistribution]
+                helper.readBatteryMetrics(includeProcessorPower: includeProcessorPower) {
+                    batteryVoltage, batteryCurrent, batteryPower, processorPower, errorMsg in
                     if let errorMsg = errorMsg {
                         logger.error("SMC battery read failed in helper: \(errorMsg)")
                         gate.finish(returning: nil)
@@ -390,7 +393,8 @@ class BatteryService {
                             returning: SMCBatteryReading(
                                 batteryVoltage: batteryVoltage,
                                 batteryCurrent: batteryCurrent,
-                                batteryPower: batteryPower
+                                batteryPower: batteryPower,
+                                processorPower: processorPower?.doubleValue
                             )
                         )
                     }
@@ -445,12 +449,16 @@ class BatteryService {
         async let adapterData = fetchSMCAdapterData()
 
         guard let batteryReading = await batteryData, let adapterReading = await adapterData else {
+            metrics.hasPowerReading = false
+            metrics.processorPower = nil
             logger.error("No helper available for SMC battery polling")
             return
         }
         xpcManager.markHealthy()
 
         var updatedBattery = metrics
+        updatedBattery.hasPowerReading = true
+        updatedBattery.processorPower = batteryReading.processorPower
         updatedBattery.batteryVoltage = batteryReading.batteryVoltage
         updatedBattery.batteryCurrent = batteryReading.batteryCurrent
         updatedBattery.batteryPower = batteryReading.batteryPower
@@ -488,6 +496,8 @@ class BatteryService {
             adapterUpdate.adapterConnected != adapterMetrics.adapterConnected
 
         var updatedBattery = newBatteryMetrics
+        updatedBattery.hasPowerReading = !connectionChanged && metrics.hasPowerReading
+        updatedBattery.processorPower = connectionChanged ? nil : metrics.processorPower
         updatedBattery.batteryVoltage = metrics.batteryVoltage
         updatedBattery.batteryCurrent = metrics.batteryCurrent
         updatedBattery.batteryPower = metrics.batteryPower

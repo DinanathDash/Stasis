@@ -7,13 +7,15 @@ private enum Constants {
 }
 
 final class Helper: NSObject, HelperProtocol {
+    @MainActor private static var processorSampler: ProcessorPowerSampler?
     private let logger = Logger(
         subsystem: Constants.helperSubsystem,
         category: "Helper"
     )
 
     func readBatteryMetrics(
-        reply: @escaping @Sendable (Double, Double, Double, String?) -> Void
+        includeProcessorPower: Bool,
+        reply: @escaping @Sendable (Double, Double, Double, NSNumber?, String?) -> Void
     ) {
         do {
             let batteryVoltage = try SMCBattery.getVoltage()
@@ -25,10 +27,21 @@ final class Helper: NSObject, HelperProtocol {
 
             let batteryPower = batteryVoltage * batteryCurrent
 
-            reply(batteryVoltage, batteryCurrent, batteryPower, nil)
+            let current = batteryCurrent
+            Task { @MainActor in
+                if includeProcessorPower {
+                    if Self.processorSampler == nil {
+                        Self.processorSampler = ProcessorPowerSampler()
+                    }
+                } else {
+                    Self.processorSampler = nil
+                }
+                let processor = Self.processorSampler?.watts().map(NSNumber.init(value:))
+                reply(batteryVoltage, current, batteryPower, processor, nil)
+            }
         } catch {
             logger.error("SMC battery read failed: \(error.localizedDescription)")
-            reply(0, 0, 0, error.localizedDescription)
+            reply(0, 0, 0, nil, error.localizedDescription)
         }
     }
 
