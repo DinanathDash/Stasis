@@ -70,7 +70,10 @@ final class StasisURLHandler: NSObject, UNUserNotificationCenterDelegate {
         }
 
         switch command {
-        case "dashboard", "open-dashboard", "settings":
+        case "dashboard", "open-dashboard":
+            appDelegate.showDashboardWindow()
+
+        case "settings":
             appDelegate.showSettingsWindow()
             NSApp.activate(ignoringOtherApps: true)
 

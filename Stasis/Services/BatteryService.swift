@@ -167,6 +167,40 @@ nonisolated struct ChargingStateStabilizer {
     }
 }
 
+struct PowerPollGate {
+    private var generation = 0
+    private var inFlight = false
+    private var needsImmediatePoll = false
+
+    mutating func begin(fastPolling: Bool) -> Int? {
+        // Reopening the menu can race cancellation of the previous XPC call.
+        guard !inFlight else {
+            if fastPolling { needsImmediatePoll = true }
+            return nil
+        }
+        inFlight = true
+        return generation
+    }
+
+    mutating func finish() -> Bool {
+        inFlight = false
+        defer { needsImmediatePoll = false }
+        return needsImmediatePoll
+    }
+
+    mutating func cancelPending() {
+        needsImmediatePoll = false
+    }
+
+    mutating func invalidate() {
+        generation &+= 1
+    }
+
+    func accepts(_ token: Int, cancelled: Bool) -> Bool {
+        !cancelled && token == generation
+    }
+}
+
 @MainActor
 @Observable
 class BatteryService {
@@ -195,7 +229,14 @@ class BatteryService {
         confirmationSamples: 2
     )
     private var latestIOKitIsCharging: Bool = false
-    private var isSMCPollInFlight: Bool = false
+    enum FastPollingSource {
+        case menu, dashboard
+    }
+
+    private var fastPollingSources: Set<FastPollingSource> = []
+    private var pollGate = PowerPollGate()
+    private(set) var helperSampleTime: TimeInterval?
+    @ObservationIgnored var onPowerSample: ((BatteryMetrics, AdapterMetrics, TimeInterval?, Bool) -> Void)?
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
 
@@ -292,11 +333,8 @@ class BatteryService {
         }
     }
 
-    func enableFastPolling() {
-        guard smcPollTask == nil else {
-            logger.warning("Fast polling already enabled")
-            return
-        }
+    func enableFastPolling(for source: FastPollingSource = .menu) {
+        guard fastPollingSources.insert(source).inserted, smcPollTask == nil else { return }
 
         logger.info("Enabling fast SMC polling")
         ioKitService.setFastRefresh(true)
@@ -354,11 +392,9 @@ class BatteryService {
         }
     }
 
-    func disableFastPolling() {
-        guard smcPollTask != nil else {
-            logger.warning("Fast polling not enabled")
-            return
-        }
+    func disableFastPolling(for source: FastPollingSource = .menu) {
+        guard fastPollingSources.remove(source) != nil, fastPollingSources.isEmpty else { return }
+        pollGate.cancelPending()
 
         logger.info("Disabling fast SMC polling")
         smcPollTask?.cancel()
@@ -436,21 +472,40 @@ class BatteryService {
         }
     }
 
-    private func pollSMCOnce() async {
-        guard !isSMCPollInFlight else { return }
-        isSMCPollInFlight = true
-        defer { isSMCPollInFlight = false }
+    func invalidateHelperSample() {
+        pollGate.invalidate()
+        helperSampleTime = nil
+        metrics.hasPowerReading = false
+    }
 
+    func invalidateAfterWake() {
+        invalidateHelperSample()
+        metrics.powerSampleTime = nil
+        metrics.powerSnapshot = nil
+    }
+
+    private func pollSMCOnce() async {
+        guard !Task.isCancelled, let generation = pollGate.begin(fastPolling: !fastPollingSources.isEmpty) else { return }
+        defer {
+            if pollGate.finish() { scheduleSinglePoll(delay: .zero) }
+        }
+
+        let sampleTime = ProcessInfo.processInfo.systemUptime
         async let batteryData = fetchSMCBatteryData()
         async let adapterData = fetchSMCAdapterData()
-
-        guard let batteryReading = await batteryData, let adapterReading = await adapterData else {
+        let readings = await (batteryData, adapterData)
+        guard pollGate.accepts(generation, cancelled: Task.isCancelled) else { return }
+        guard let batteryReading = readings.0, let adapterReading = readings.1 else {
+            invalidateHelperSample()
+            publishPowerSample()
             logger.error("No helper available for SMC battery polling")
             return
         }
         xpcManager.markHealthy()
+        helperSampleTime = sampleTime
 
         var updatedBattery = metrics
+        updatedBattery.hasPowerReading = true
         updatedBattery.batteryVoltage = batteryReading.batteryVoltage
         updatedBattery.batteryCurrent = batteryReading.batteryCurrent
         updatedBattery.batteryPower = batteryReading.batteryPower
@@ -474,6 +529,7 @@ class BatteryService {
             adapterMetrics = updatedAdapter
         }
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+        publishPowerSample()
 
         if stabilization.needsFollowUpPoll, smcPollTask == nil {
             scheduleConfirmationPoll(delay: .seconds(1))
@@ -487,7 +543,9 @@ class BatteryService {
             newBatteryMetrics.externalConnected != metrics.externalConnected ||
             adapterUpdate.adapterConnected != adapterMetrics.adapterConnected
 
+        if connectionChanged { invalidateHelperSample() }
         var updatedBattery = newBatteryMetrics
+        updatedBattery.hasPowerReading = metrics.hasPowerReading
         updatedBattery.batteryVoltage = metrics.batteryVoltage
         updatedBattery.batteryCurrent = metrics.batteryCurrent
         updatedBattery.batteryPower = metrics.batteryPower
@@ -512,6 +570,7 @@ class BatteryService {
         }
 
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+        publishPowerSample()
 
         if smcPollTask == nil {
             if stabilization.shouldPollSMC {
@@ -520,6 +579,10 @@ class BatteryService {
                 scheduleConfirmationPoll(delay: .milliseconds(500))
             }
         }
+    }
+
+    private func publishPowerSample() {
+        onPowerSample?(metrics, adapterMetrics, helperSampleTime, fastPollingSources.contains(.dashboard))
     }
 
     private func updateControlState(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
@@ -612,6 +675,9 @@ class BatteryService {
 
     func stop() {
         logger.info("BatteryService stopping")
+        onPowerSample = nil
+        fastPollingSources.removeAll()
+        pollGate.cancelPending()
         ioKitMonitorTask?.cancel()
         ioKitMonitorTask = nil
         smcPollTask?.cancel()

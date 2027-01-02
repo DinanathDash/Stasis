@@ -23,6 +23,14 @@ struct DashboardSettingsView: View {
         ScrollViewReader { proxy in
             Form {
                 Section {
+                    Button {
+                        AppDelegate.shared?.showDashboardWindow()
+                    } label: {
+                        Label("Open Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                    }
+                }
+
+                Section {
                     Toggle("Power source", isOn: $showPowerSource)
                     Toggle("Time until discharge", isOn: $showTimeTillDischarge)
                     Toggle("Uptime", isOn: $showUptime)

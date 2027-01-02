@@ -21,8 +21,7 @@ struct StasisShortcutsProvider: AppShortcutsProvider {
         AppShortcut(
             intent: OpenDashboardIntent(),
             phrases: [
-                "Open \(.applicationName) dashboard",
-                "Open \(.applicationName) settings",
+                "Open \(.applicationName) \(\.$destination)",
                 "Show \(.applicationName) dashboard",
             ],
             shortTitle: "Open Dashboard",

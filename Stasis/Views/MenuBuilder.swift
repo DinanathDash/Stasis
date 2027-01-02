@@ -70,6 +70,14 @@ class MenuBuilder {
 
         menu.addItem(NSMenuItem.separator())
 
+        let dashboardItem = NSMenuItem(
+            title: String(localized: "Dashboard"),
+            action: #selector(AppDelegate.showDashboardWindow),
+            keyEquivalent: "d"
+        )
+        dashboardItem.target = AppDelegate.shared
+        menu.addItem(dashboardItem)
+
         let settingsItem = NSMenuItem(
             title: String(localized: "Settings"),
             action: #selector(handleSettings),
@@ -399,21 +407,27 @@ struct PowerSankeyViewWrapper: View {
     }
 
     var body: some View {
-        PowerSankeyView(
-            powerSource: viewModel.powerSource,
-            isCharging: viewModel.isCharging,
-            batteryPower: viewModel.batteryPower,
-            adapterPower: viewModel.adapterPower,
-            systemPower: viewModel.systemPower,
-            outputPower: shouldShowOutput ? viewModel.outputPower : 0,
-            outputPortPowers: shouldShowOutput
-                ? viewModel.outputPortPowers.map(\.powerWatts)
-                : [],
-            outputIcons: shouldShowOutput ? viewModel.outputIcons : [],
-            hasMultiPort: viewModel.hasMultiPort,
-            connectedAccessories: viewModel.connectedAccessories,
-            adapterConnected: viewModel.adapterConnected
-        )
+        let reading = viewModel.menuPower
+        if let source = reading.powerSource, let battery = reading.batteryWatts,
+           let adapter = reading.adapterWatts, let load = reading.macWatts {
+            PowerSankeyView(
+                powerSource: source,
+                isCharging: reading.isCharging == true,
+                batteryPower: battery,
+                adapterPower: adapter,
+                systemPower: load,
+                outputPower: shouldShowOutput ? (reading.outputWatts ?? 0) : 0,
+                outputPortPowers: shouldShowOutput ? (reading.outputPorts ?? []).map(\.powerWatts) : [],
+                outputIcons: shouldShowOutput ? viewModel.outputIcons : [],
+                hasMultiPort: viewModel.hasMultiPort,
+                connectedAccessories: viewModel.connectedAccessories,
+                adapterConnected: reading.adapterConnected == true
+            )
+        } else {
+            Label("Unavailable", systemImage: "bolt.slash")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 137)
+        }
     }
 }
 
