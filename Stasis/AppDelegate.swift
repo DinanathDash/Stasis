@@ -22,6 +22,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var significantEnergyObservation: Task<Void, Never>?
     private var startupTask: Task<Void, Never>?
     private var didWakeObserver: NSObjectProtocol?
+    private var willSleepObserver: NSObjectProtocol?
     private var isMenuOpen = false
     private var needsMenuRebuild = false
 
@@ -139,7 +140,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     static var isRestarting = false
 
-    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if Self.isRestarting {
             return .terminateNow
         }
@@ -160,11 +161,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NSSound.beep()
         let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            return .terminateCancel
-        } else {
-            return .terminateNow
+        guard response != .alertFirstButtonReturn else { return .terminateCancel }
+        return finishRecordingHistory(sender)
+    }
+
+    private func finishRecordingHistory(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let batteryService else { return .terminateNow }
+        batteryService.onPowerSample = nil
+        Task { @MainActor in
+            await DashboardTelemetry.shared.flush()
+            sender.reply(toApplicationShouldTerminate: true)
         }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -180,6 +188,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(didWakeObserver)
             self.didWakeObserver = nil
         }
+        if let willSleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(willSleepObserver)
+            self.willSleepObserver = nil
+        }
         notchHUDManager?.stop()
         calibrationManager?.stop()
         chargeManager?.stop()
@@ -190,8 +202,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setupServices() async {
+        let dashboard = DashboardTelemetry.shared
+        async let restore: Void = dashboard.restoreHistory()
         batteryService = BatteryService()
+        batteryService.onPowerSample = { battery, adapter, helperSampleTime, visible in
+            dashboard.receive(
+                battery: battery, adapter: adapter, helperSampleTime: helperSampleTime, dashboardVisible: visible
+            )
+        }
         await batteryService.loadCapabilities()
+        await restore
         chargeManager = ChargeManager(batteryService: batteryService)
         calibrationManager = CalibrationManager(batteryService: batteryService, chargeManager: chargeManager)
         significantEnergyService = SignificantEnergyService()
@@ -286,6 +306,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let didWakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(didWakeObserver)
         }
+        if let willSleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(willSleepObserver)
+        }
+        willSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let dashboard = DashboardTelemetry.shared
+                dashboard.prepareForSleep()
+                Task { await dashboard.flush() }
+            }
+        }
         didWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -294,6 +328,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 self.batteryService?.invalidateAfterWake()
+                DashboardTelemetry.shared.resumeAfterWake()
                 self.chargeManager?.forceSyncSettings()
                 self.batteryService?.scheduleSinglePoll()
             }

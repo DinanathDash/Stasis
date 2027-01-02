@@ -368,7 +368,7 @@ final class PowerTelemetryTests: XCTestCase {
                 at: start.addingTimeInterval(age), uptime: 100 + age
             )
         }
-        XCTAssertEqual(dashboard.history.samples.map(\.macWatts), [4, 4, 4.5, 4.5, nil])
+        XCTAssertEqual(dashboard.history.samples.map(\.macWatts), [4, 4, 4.5, 4.5])
         XCTAssertNil(dashboard.telemetry.flow)
     }
 
@@ -478,8 +478,124 @@ final class PowerTelemetryTests: XCTestCase {
                 uptime: 100 + Double(offset)
             )
         }
-        XCTAssertEqual(dashboard.history.samples.map(\.chargePercent), [nil, 61, 61, nil])
+        XCTAssertEqual(dashboard.history.samples.map(\.chargePercent), [61, 61])
         XCTAssertNil(dashboard.telemetry.chargePercent)
+    }
+
+    private func emit(
+        _ percentage: Int, to dashboard: DashboardTelemetry, after offset: TimeInterval, visible: Bool = false
+    ) {
+        var battery = BatteryMetrics()
+        battery.hasPowerSourceData = true
+        battery.batteryPercentage = percentage
+        battery.powerSampleTime = 100 + offset
+        dashboard.receive(
+            battery: battery, adapter: AdapterMetrics(), helperSampleTime: nil, dashboardVisible: visible,
+            at: start.addingTimeInterval(offset), uptime: 100 + offset
+        )
+    }
+
+    func testHistoryUsesTheSameStreamBeforeDuringAndAfterOpeningDashboard() {
+        let dashboard = DashboardTelemetry()
+        emit(75, to: dashboard, after: 0)
+        emit(74, to: dashboard, after: 4)
+        XCTAssertEqual(dashboard.telemetry.chargePercent, 74)
+        XCTAssertEqual(dashboard.history.samples.map(\.chargePercent), [75])
+        emit(73, to: dashboard, after: 10)
+        emit(72, to: dashboard, after: 11, visible: true)
+        emit(72, to: dashboard, after: 11.1, visible: true)
+        emit(71, to: dashboard, after: 12, visible: true)
+        emit(70, to: dashboard, after: 22)
+        XCTAssertEqual(dashboard.history.samples.map(\.chargePercent), [75, 73, 72, 71, 70])
+        XCTAssertEqual(Set(dashboard.history.samples.map(\.sessionID)).count, 1)
+    }
+
+    func testBackgroundCoalescingKeepsPortMeasurementGaps() {
+        let dashboard = DashboardTelemetry()
+        var battery = BatteryMetrics()
+        battery.hasPowerSourceData = true
+        battery.batteryPercentage = 72
+        for offset in stride(from: 0.0, through: 10, by: 2) {
+            battery.powerSampleTime = 100 + offset
+            battery.outputPorts = offset == 0 || offset == 10 ? [.init(portIndex: 1, powerWatts: 4)] : []
+            dashboard.receive(
+                battery: battery, adapter: AdapterMetrics(), helperSampleTime: nil, dashboardVisible: false,
+                at: start.addingTimeInterval(offset), uptime: 100 + offset
+            )
+        }
+        let ports = HistorySeries(
+            samples: dashboard.history.samples, metric: .ports, minutes: 60, now: start.addingTimeInterval(10)
+        )
+        XCTAssertEqual(ports.points.map(\.value), [4, 4])
+        XCTAssertNil(ports.point(at: start.addingTimeInterval(5)))
+        XCTAssertEqual(dashboard.history.samples.map(\.outputWatts), [4, nil, 4])
+    }
+
+    func testSleepKeepsLastObservedValueAndStartsANewSessionAtWake() {
+        let dashboard = DashboardTelemetry()
+        emit(80, to: dashboard, after: 0)
+        emit(79, to: dashboard, after: 4)
+        dashboard.prepareForSleep()
+        emit(78, to: dashboard, after: 5)
+        XCTAssertNil(dashboard.telemetry.chargePercent)
+        dashboard.resumeAfterWake(now: start.addingTimeInterval(6))
+        emit(77, to: dashboard, after: 7)
+        XCTAssertEqual(dashboard.history.samples.map(\.chargePercent), [80, 79, 77])
+        XCTAssertEqual(dashboard.history.activities.count, 2)
+        dashboard.resumeAfterWake(now: start.addingTimeInterval(86408))
+        XCTAssertTrue(dashboard.history.samples.isEmpty)
+    }
+
+    private func historyDirectory() -> URL {
+        let root = ProcessInfo.processInfo.environment["STASIS_TEST_HISTORY_DIRECTORY"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appending(path: ".local-build/history-tests/storage")
+        let directory = root.appending(path: UUID().uuidString)
+        addTeardownBlock {
+            if FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
+        }
+        return directory
+    }
+
+    func testQuitDuringRestoreMergesAndCheckpointsExistingAndLiveReadings() async throws {
+        let directory = historyDirectory()
+        let first = DashboardTelemetry(store: PowerHistoryStore(directory: directory))
+        emit(62, to: first, after: 0)
+        await first.flush(now: start)
+        let reopened = DashboardTelemetry(store: PowerHistoryStore(directory: directory))
+        let date = start.addingTimeInterval(10)
+        emit(61, to: reopened, after: 10)
+        let restoring = Task { await reopened.restoreHistory(now: date) }
+        let quitting = Task { await reopened.flush(now: date) }
+        await restoring.value
+        await quitting.value
+        let saved = try await PowerHistoryStore(directory: directory).load(now: date)
+        XCTAssertEqual(saved.map(\.chargePercent), [62, 61])
+    }
+
+    func testFlushRestoresHistoryWithoutShowingOldReadingsAsLive() async {
+        let directory = historyDirectory()
+        let first = DashboardTelemetry(store: PowerHistoryStore(directory: directory))
+        await first.restoreHistory(now: start)
+        emit(45, to: first, after: 0)
+        emit(44, to: first, after: 2)
+        await first.flush(now: start.addingTimeInterval(2))
+        XCTAssertNil(first.historyError)
+
+        let reopened = DashboardTelemetry(store: PowerHistoryStore(directory: directory))
+        await reopened.restoreHistory(now: start.addingTimeInterval(4))
+        XCTAssertNil(reopened.historyError)
+        XCTAssertNil(reopened.telemetry.chargePercent)
+        XCTAssertEqual(reopened.history.samples.map(\.chargePercent), [45, 44])
+        let hour = HistorySeries(
+            samples: reopened.history.samples, metric: .charge, minutes: 60, now: start.addingTimeInterval(4)
+        )
+        XCTAssertEqual(hour.points.map(\.value), [45, 44])
+        emit(43, to: reopened, after: 5)
+        XCTAssertEqual(reopened.history.activities.count, 2)
     }
 
     func testHistoryRetainsReopenGapsSleepAndClockCorrections() {

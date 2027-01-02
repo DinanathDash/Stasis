@@ -29,16 +29,11 @@ struct DashboardView: View {
             reading: dashboard.telemetry, history: dashboard.history,
             managed: managed,
             showSettings: { AppDelegate.shared?.showSettingsWindow() },
+            historyError: dashboard.historyError,
             override: overrideDescription,
             error: managed && viewModel.daemonSyncError ? String(localized: "Daemon Error - Settings Not Synced") : nil,
             target: Self.chargeTarget(limit: target, override: viewModel.chargeLimitOverrideActive, calibration: calibration)
         )
-        .task(id: isVisible) {
-            guard isVisible else { return }
-            if let service = AppDelegate.shared?.currentBatteryService {
-                await dashboard.observe(service)
-            }
-        }
     }
 
     private var overrideDescription: String? {
@@ -56,6 +51,7 @@ struct DashboardContent: View {
     let history: PowerHistory
     let managed: Bool
     let showSettings: () -> Void
+    var historyError: String?
     var override: String?
     var error: String?
     var target: Int?
@@ -100,7 +96,7 @@ struct DashboardContent: View {
                         power(showSummary: geometry.size.width >= 580, compact: compact)
                             .dashboardPanel(compact: compact)
                         DashboardHistoryView(
-                            samples: history.samples, useRawHealth: useRawHardwareHealth,
+                            samples: history.samples, historyError: historyError, useRawHealth: useRawHardwareHealth,
                             chartHeight: min(320, max(compact ? 120 : 130, geometry.size.height - 466))
                         )
                         .dashboardPanel(compact: compact)

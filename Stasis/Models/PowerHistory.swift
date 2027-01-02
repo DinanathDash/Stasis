@@ -1,9 +1,13 @@
 import Foundation
 
 struct PowerHistory {
-    enum Activity: Equatable {
-        case charging, discharging, idle, unavailable
+    nonisolated enum Activity: Int, Codable, Sendable {
+        case unavailable = 0
+        case charging = 1
+        case discharging = 2
+        case idle = 3
 
+        @MainActor
         init(_ reading: PowerTelemetry) {
             if let watts = reading.batteryWatts {
                 if watts > 0 {
@@ -23,10 +27,10 @@ struct PowerHistory {
         }
     }
 
-    struct Sample: Identifiable {
+    nonisolated struct Sample: Identifiable, Codable, Equatable, Sendable {
         let date: Date
         var id: Date { date }
-        let sessionID: UUID
+        fileprivate(set) var sessionID: UUID
         let chargePercent: Int?
         let hardwarePercent: Int?
         let temperatureCelsius: Double?
@@ -40,6 +44,7 @@ struct PowerHistory {
         let adapterConnected: Bool?
         let powerSource: PowerSource?
 
+        @MainActor
         init(_ reading: PowerTelemetry, at date: Date, sessionID: UUID) {
             self.date = date
             self.sessionID = sessionID
@@ -82,7 +87,7 @@ struct PowerHistory {
     private var previous: Sample?
     private var previousUptime: TimeInterval?
     private static let maximumGap: TimeInterval = 30
-    private static let retention: TimeInterval = 24 * 3600
+    nonisolated static let retention: TimeInterval = 24 * 3600
 
     var activities: [Interval] {
         var result: [Interval] = []
@@ -136,9 +141,42 @@ struct PowerHistory {
             }
         }
         samples.append(sample)
-        let cutoff = date.addingTimeInterval(-Self.retention)
+        prune(now: date)
+    }
+
+    mutating func restore(_ stored: [Sample], now: Date = .now) {
+        prune(now: now)
+        let cutoff = now.addingTimeInterval(-Self.retention)
+        let firstLiveDate = samples.first?.date ?? .distantFuture
+        // Live readings can arrive during an asynchronous load. Never join them to a prior launch.
+        var earlier = stored.filter { $0.date >= cutoff && $0.date <= now && $0.date < firstLiveDate }
+        // A missing archive can split what was originally a continuous session.
+        var replacement: UUID?
+        var previousStored: Sample?
+        for index in earlier.indices {
+            let current = earlier[index]
+            if let previousStored, current.sessionID == previousStored.sessionID {
+                if current.date.timeIntervalSince(previousStored.date) > Self.maximumGap {
+                    replacement = UUID()
+                }
+                if let replacement { earlier[index].sessionID = replacement }
+            } else {
+                replacement = nil
+            }
+            previousStored = current
+        }
+        samples.insert(contentsOf: earlier, at: 0)
+    }
+
+    mutating func prune(now: Date = .now) {
+        if let last = samples.last, last.date > now {
+            samples.removeAll { $0.date > now }
+            endSession()
+        }
+        let cutoff = now.addingTimeInterval(-Self.retention)
         if let first = samples.first, first.date < cutoff {
             samples.removeFirst(samples.prefix { $0.date < cutoff }.count)
+            if samples.isEmpty { endSession() }
         }
     }
 

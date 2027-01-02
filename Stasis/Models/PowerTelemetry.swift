@@ -5,51 +5,164 @@ import Observation
 @MainActor
 @Observable
 final class DashboardTelemetry {
-    static let shared = DashboardTelemetry()
+    static let shared = DashboardTelemetry(store: PowerHistoryStore())
 
     private(set) var telemetry = PowerTelemetry(battery: BatteryMetrics(), adapter: AdapterMetrics())
     private(set) var history = PowerHistory()
-    @ObservationIgnored private var observer: UUID?
+    private(set) var historyError: String?
 
-    func observe(_ service: BatteryService) async {
-        guard !Task.isCancelled else { return }
-        // A reopened window can start observing before the old task finishes cancellation.
-        let identifier = UUID()
-        observer = identifier
-        history.endSession()
-        defer {
-            if observer == identifier {
-                observer = nil
-                history.endSession()
-                telemetry = PowerTelemetry(battery: BatteryMetrics(), adapter: AdapterMetrics())
-            }
+    private let store: PowerHistoryStore?
+    @ObservationIgnored private var restoration: Task<Void, Never>?
+    @ObservationIgnored private var restored = false
+    @ObservationIgnored private var suspended = false
+    @ObservationIgnored private var lastRecordUptime: TimeInterval?
+    @ObservationIgnored private var pendingSample: (date: Date, uptime: TimeInterval)?
+    @ObservationIgnored private var lastSaveUptime: TimeInterval?
+    @ObservationIgnored private var revision: UInt64 = 0
+
+    init(store: PowerHistoryStore? = nil) {
+        self.store = store
+    }
+
+    func restoreHistory(now: Date? = nil) async {
+        guard let store, !restored else { return }
+        if let restoration {
+            // A quit or sleep checkpoint must wait for the startup merge to finish.
+            await restoration.value
+            return
         }
-
-        while !Task.isCancelled && observer == identifier {
-            update(
-                battery: service.metrics, adapter: service.adapterMetrics, snapshot: service.metrics.powerSnapshot,
-                helperSampleTime: service.helperSampleTime, at: Date(), uptime: ProcessInfo.processInfo.systemUptime
-            )
+        let task = Task { @MainActor in
+            defer { restoration = nil }
             do {
-                try await Task.sleep(for: .seconds(1))
+                let samples = try await store.load(now: now ?? .now)
+                // Measurements may have arrived after the disk read began.
+                history.restore(samples, now: now ?? .now)
+                restored = true
+                historyError = nil
             } catch {
-                return
+                // Do not overwrite an unreadable archive with only this launch's readings.
+                historyError = String(localized: "Couldn’t load saved history.")
             }
         }
+        restoration = task
+        await task.value
+    }
+
+    func receive(
+        battery: BatteryMetrics, adapter: AdapterMetrics, helperSampleTime: TimeInterval?,
+        dashboardVisible: Bool, at date: Date = .now, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
+        guard !suspended else { return }
+        update(
+            battery: battery, adapter: adapter, helperSampleTime: helperSampleTime,
+            at: date, uptime: uptime, minimumInterval: dashboardVisible ? 1 : 10
+        )
     }
 
     func update(
         battery: BatteryMetrics, adapter: AdapterMetrics, snapshot: DashboardBatterySnapshot? = nil,
-        helperSampleTime: TimeInterval? = nil, at date: Date, uptime: TimeInterval
+        helperSampleTime: TimeInterval? = nil, at date: Date, uptime: TimeInterval, minimumInterval: TimeInterval = 0
     ) {
-        telemetry = PowerTelemetry.current(
+        let previous = telemetry
+        let reading = PowerTelemetry.current(
             battery: battery, adapter: adapter, snapshot: snapshot, helperSampleTime: helperSampleTime, uptime: uptime
         )
-        history.record(telemetry, at: date, uptime: uptime)
+        defer { scheduleCheckpointIfNeeded(uptime: uptime) }
+        guard reading.chargePercent != nil || reading.hardwarePercent != nil ||
+                reading.batteryWatts != nil || reading.adapterWatts != nil ||
+                reading.temperatureCelsius != nil || reading.healthPercent != nil || reading.outputWatts != nil else {
+            recordPendingSample()
+            telemetry = reading
+            if lastRecordUptime != nil { history.endSession() }
+            lastRecordUptime = nil
+            history.prune(now: date)
+            return
+        }
+
+        telemetry = reading
+        // IOKit and the reader publish separately. Keep transitions, even between regular samples.
+        let elapsed = lastRecordUptime.map { uptime - $0 }
+        if let elapsed, elapsed >= 0, elapsed < minimumInterval,
+           previous.powerSource == reading.powerSource,
+           previous.adapterConnected == reading.adapterConnected,
+           PowerHistory.Activity(previous) == PowerHistory.Activity(reading),
+           previous.hasSameHistoryFields(as: reading) {
+            pendingSample = (date, uptime)
+            return
+        }
+
+        history.record(reading, at: date, uptime: uptime)
+        lastRecordUptime = uptime
+        pendingSample = nil
+    }
+
+    private func scheduleCheckpointIfNeeded(uptime: TimeInterval) {
+        guard store != nil else { return }
+        guard let lastSaveUptime else {
+            lastSaveUptime = uptime
+            return
+        }
+        guard uptime - lastSaveUptime >= 60, restoration == nil else { return }
+        self.lastSaveUptime = uptime
+        Task {
+            guard !suspended else { return }
+            await flush()
+        }
+    }
+
+    private func recordPendingSample() {
+        guard let pendingSample else { return }
+        self.pendingSample = nil
+        history.record(telemetry, at: pendingSample.date, uptime: pendingSample.uptime)
+        lastRecordUptime = pendingSample.uptime
+    }
+
+    func prepareForSleep() {
+        suspended = true
+        recordPendingSample()
+        history.endSession()
+        lastRecordUptime = nil
+        telemetry = PowerTelemetry(battery: BatteryMetrics(), adapter: AdapterMetrics())
+    }
+
+    func resumeAfterWake(now: Date = .now) {
+        // A sleep notification can be missed if the app started during the transition.
+        prepareForSleep()
+        history.prune(now: now)
+        suspended = false
+    }
+
+    func flush(now: Date? = nil) async {
+        guard let store else { return }
+        if !restored { await restoreHistory(now: now) }
+        guard restored else { return }
+        recordPendingSample()
+        revision += 1
+        let request = revision
+        do {
+            try await store.save(history.samples, revision: request, now: now ?? .now)
+            if revision == request { historyError = nil }
+        } catch {
+            if revision == request {
+                historyError = String(localized: "Couldn’t save history on this Mac.")
+            }
+        }
     }
 }
 
 extension PowerTelemetry {
+    fileprivate func hasSameHistoryFields(as other: PowerTelemetry) -> Bool {
+        (chargePercent == nil) == (other.chargePercent == nil) &&
+            (hardwarePercent == nil) == (other.hardwarePercent == nil) &&
+            (temperatureCelsius == nil) == (other.temperatureCelsius == nil) &&
+            (estimatedHealthPercent == nil) == (other.estimatedHealthPercent == nil) &&
+            (reportedHealthPercent == nil) == (other.reportedHealthPercent == nil) &&
+            (macWatts == nil) == (other.macWatts == nil) &&
+            (batteryWatts == nil) == (other.batteryWatts == nil) &&
+            (adapterWatts == nil) == (other.adapterWatts == nil) &&
+            (outputWatts == nil) == (other.outputWatts == nil)
+    }
+
     static func current(
         battery: BatteryMetrics, adapter: AdapterMetrics, snapshot: DashboardBatterySnapshot? = nil,
         helperSampleTime: TimeInterval?, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime

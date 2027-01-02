@@ -5,6 +5,17 @@ import SwiftUI
 enum AppRestartHelper {
     @MainActor
     static func restartApp() {
+        Task { @MainActor in
+            let dashboard = DashboardTelemetry.shared
+            // The replacement process can open its history before this process terminates.
+            dashboard.prepareForSleep()
+            await dashboard.flush()
+            launchReplacement()
+        }
+    }
+
+    @MainActor
+    private static func launchReplacement() {
         let url = Bundle.main.bundleURL
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -16,6 +27,7 @@ enum AppRestartHelper {
             AppDelegate.isRestarting = true
             NSApplication.shared.terminate(nil)
         } catch {
+            DashboardTelemetry.shared.resumeAfterWake()
             StasisLogger.error("Failed to relaunch app: \(error.localizedDescription)")
         }
     }

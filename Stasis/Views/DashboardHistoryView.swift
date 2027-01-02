@@ -9,6 +9,7 @@ private extension PercentageFormatter {
 
 struct DashboardHistoryView: View {
     let samples: [PowerHistory.Sample]
+    var historyError: String?
     var useRawHealth = false
     var chartHeight: CGFloat = 150
     @State private var metric = HistoryMetric.charge
@@ -47,7 +48,11 @@ struct DashboardHistoryView: View {
                 if metric == .battery {
                     Text("Battery power is positive while charging and negative while discharging.")
                 }
-                Text("Gaps indicate missing readings. History resets when Stasis quits.")
+                Text("History covers the last 24 hours. Gaps indicate missing readings.")
+                if let historyError {
+                    Label(historyError, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.primary)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

@@ -236,6 +236,7 @@ class BatteryService {
     private var fastPollingSources: Set<FastPollingSource> = []
     private var pollGate = PowerPollGate()
     private(set) var helperSampleTime: TimeInterval?
+    @ObservationIgnored var onPowerSample: ((BatteryMetrics, AdapterMetrics, TimeInterval?, Bool) -> Void)?
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
 
@@ -496,6 +497,7 @@ class BatteryService {
         guard pollGate.accepts(generation, cancelled: Task.isCancelled) else { return }
         guard let batteryReading = readings.0, let adapterReading = readings.1 else {
             invalidateHelperSample()
+            publishPowerSample()
             logger.error("No helper available for SMC battery polling")
             return
         }
@@ -527,6 +529,7 @@ class BatteryService {
             adapterMetrics = updatedAdapter
         }
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+        publishPowerSample()
 
         if stabilization.needsFollowUpPoll, smcPollTask == nil {
             scheduleConfirmationPoll(delay: .seconds(1))
@@ -567,6 +570,7 @@ class BatteryService {
         }
 
         updateControlState(from: updatedBattery, adapter: updatedAdapter)
+        publishPowerSample()
 
         if smcPollTask == nil {
             if stabilization.shouldPollSMC {
@@ -575,6 +579,10 @@ class BatteryService {
                 scheduleConfirmationPoll(delay: .milliseconds(500))
             }
         }
+    }
+
+    private func publishPowerSample() {
+        onPowerSample?(metrics, adapterMetrics, helperSampleTime, fastPollingSources.contains(.dashboard))
     }
 
     private func updateControlState(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
@@ -667,6 +675,7 @@ class BatteryService {
 
     func stop() {
         logger.info("BatteryService stopping")
+        onPowerSample = nil
         fastPollingSources.removeAll()
         pollGate.cancelPending()
         ioKitMonitorTask?.cancel()
