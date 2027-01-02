@@ -34,7 +34,7 @@ We provide an automated developer build script that compiles the app, terminates
 
 ## 3. Coding Guidelines
 
-Please follow our project coding standards documented in **[`CLAUDE.md`](CLAUDE.md)**:
+Follow the project coding standards in **[`AGENTS.md`](AGENTS.md)**.
 - **Correctness & Clarity**: Prioritize correctness and readable Swift 6 code over premature optimization.
 - **SMC Isolation**: All direct SMC hardware operations must live in the Privileged Charging Helper Daemon (`com.dinanathdash.stasis.charging-helper`) and communicate via XPC IPC.
 - **SwiftUI & `@MainActor`**: Ensure all UI state mutations happen on `@MainActor`.
