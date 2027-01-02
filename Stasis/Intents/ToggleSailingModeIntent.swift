@@ -15,7 +15,7 @@ struct ToggleSailingModeIntent: AppIntent {
     var enable: Bool?
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         guard let appDelegate = AppDelegate.shared,
               let (_, chargeManager, _, _) = await appDelegate.ensureServicesReady()
         else {

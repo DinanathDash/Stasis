@@ -2028,6 +2028,113 @@
         }
       }
     },
+    "Add the **URL** action and paste the copied address. Add **Open URLs** below it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge die Aktion **URL** hinzu und setze die kopierte Adresse ein. Füge darunter die Aktion **URLs öffnen** hinzu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade la acción **URL** y pega la dirección copiada. Debajo, añade **Abrir direcciones URL**."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrega la acción **URL** y pega la dirección que copiaste. Debajo, agrega **Abrir direcciones URL**."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez l’action **URL** et collez l’adresse copiée. Ajoutez **Ouvrir les URL** juste en dessous."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi l’azione **URL** e incolla l’indirizzo copiato. Subito sotto, aggiungi **Apri URL**."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「**URL**」アクションを追加し、コピーしたアドレスをペーストします。その下に「**URLを開く**」を追加します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "**URL** 동작을 추가하고 복사한 주소를 붙여넣으세요. 그 아래에 **URL 열기** 동작을 추가하세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voeg de taak **URL** toe en plak het gekopieerde adres. Voeg daaronder de taak **Open URL's** toe."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione a ação **URL** e cole o endereço copiado. Logo abaixo, adicione **Abrir URLs**."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione a ação **URL** e cole o endereço copiado. Logo abaixo, adicione **Abrir URL**."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавьте действие «**URL**» и вставьте скопированный адрес. Ниже добавьте действие «**Открыть URL**»."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pridajte akciu **URL** a vložte skopírovanú adresu. Pod ňu pridajte akciu **Otvoriť URL**."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodajte dejanje **URL** in prilepite kopirani naslov. Pod njim dodajte dejanje **Odpri URL-je**."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "**URL** eylemini ekleyip kopyaladığınız adresi yapıştırın. Altına **URL’leri Aç** eylemini ekleyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm tác vụ **URL** rồi dán địa chỉ đã sao chép. Thêm tác vụ **Mở URL** ngay bên dưới."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加“**URL**”操作并粘贴已复制的地址，然后在其下方添加“**打开URL**”操作。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入「**URL**」動作並貼上已複製的位址，然後在其下方加入「**打開URL**」動作。"
+          }
+        }
+      }
+    },
     "Advanced": {
       "localizations": {
         "de": {
@@ -5636,6 +5743,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "A calibração da bateria não é suportada neste dispositivo."
+          }
+        }
+      }
+    },
+    "Battery calibration is unavailable while this Mac uses native charge limits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange dieser Mac die integrierten Ladelimits verwendet, ist die Batteriekalibrierung nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La calibración de la batería no está disponible mientras este Mac use los límites de carga integrados."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La calibración de la batería no está disponible mientras esta Mac use los límites de carga integrados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’étalonnage de la batterie est indisponible tant que ce Mac utilise les limites de charge intégrées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La calibrazione della batteria non è disponibile mentre questo Mac usa i limiti di ricarica integrati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacで標準の充電上限を使用している間は、バッテリーを校正できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac에서 기본 제공 충전 한도를 사용하는 동안에는 배터리를 보정할 수 없습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batterijkalibratie is niet beschikbaar zolang deze Mac de ingebouwde oplaadlimieten gebruikt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A calibração da bateria não está disponível enquanto este Mac usa os limites de carga nativos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A calibração da bateria não está disponível enquanto este Mac utilizar os limites de carga nativos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Калибровка батареи недоступна, пока на этом Mac используются встроенные ограничения заряда."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kým tento Mac používa vstavané limity nabíjania, kalibrácia batérie nie je k dispozícii."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalibracija baterije ni na voljo, dokler ta Mac uporablja vgrajene omejitve polnjenja."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac yerleşik şarj sınırlarını kullanırken pil kalibrasyonu yapılamaz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể hiệu chỉnh pin khi máy Mac này đang sử dụng các giới hạn sạc tích hợp."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 使用系统自带的充电上限时，无法校准电池。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部 Mac 使用系統內建的充電上限時，無法校正電池。"
           }
         }
       }
@@ -10751,6 +10965,113 @@
         }
       }
     },
+    "Choose **Copy & Create Shortcut** below to copy a URL and open a blank shortcut. Try **Get Battery Status** first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle unten **Kopieren und Kurzbefehl erstellen**, um eine URL zu kopieren und einen leeren Kurzbefehl zu öffnen. Probiere zuerst **Batteriestatus abrufen** aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecciona **Copiar y crear atajo** más abajo para copiar una URL y abrir un atajo en blanco. Prueba primero con **Obtener estado de la batería**."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecciona **Copiar y crear atajo** abajo para copiar una URL y abrir un atajo en blanco. Prueba primero con **Obtener estado de la batería**."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez **Copier et créer un raccourci** ci-dessous pour copier une URL et ouvrir un raccourci vide. Essayez d’abord **Obtenir l'état de la batterie**."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli **Copia e crea comando rapido** qui sotto per copiare un URL e aprire un comando rapido vuoto. Prova prima **Ottieni stato batteria**."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下の「**コピーしてショートカットを作成**」を選ぶと、URLがコピーされ、空のショートカットが開きます。まずは「**バッテリー状態を取得**」を試してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아래에서 ‘**복사하고 단축어 생성하기**’를 선택하면 URL이 복사되고 빈 단축어가 열립니다. 먼저 ‘**배터리 상태 확인**’을 사용해 보세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies hieronder **Kopieer en maak opdracht aan** om een URL te kopiëren en een lege opdracht te openen. Probeer eerst **Batterijstatus ophalen**."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione **Copiar e criar atalho** abaixo para copiar um URL e abrir um atalho em branco. Experimente primeiro **Obter status da bateria**."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione **Copiar e criar atalho** abaixo para copiar um URL e abrir um atalho em branco. Experimente primeiro **Obter estado da bateria**."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите ниже «**Скопировать и создать быструю команду**», чтобы скопировать URL-адрес и открыть пустую быструю команду. Сначала попробуйте «**Узнать статус батареи**»."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nižšie vyberte **Kopírovať a vytvoriť skratku**. Skopíruje sa URL adresa a otvorí sa prázdna skratka. Najskôr skúste **Zistiť stav batérie**."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spodaj izberite **Kopiraj in ustvari bližnjico**, da kopirate naslov URL in odprete prazno bližnjico. Najprej poskusite z možnostjo **Pridobi stanje baterije**."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir URL kopyalayıp boş bir kestirme açmak için aşağıdaki **Kopyala ve Kestirme Oluştur** seçeneğini seçin. Önce **Pil Durumunu Al** seçeneğini deneyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn **Sao chép và tạo phím tắt** bên dưới để sao chép URL và mở một phím tắt trống. Hãy thử **Xem trạng thái pin** trước."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择下方的“**复制并创建快捷指令**”即可复制 URL 并打开一个空白快捷指令。建议先试试“**获取电池状态**”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇下方的「**複製並建立捷徑**」即可複製 URL 並打開空白捷徑。建議先試試「**取得電池狀態**」。"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -11391,6 +11712,113 @@
         }
       }
     },
+    "Copy & Create Shortcut": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieren und Kurzbefehl erstellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar y crear atajo"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar y crear atajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier et créer un raccourci"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia e crea comando rapido"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーしてショートカットを作成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사하고 단축어 생성하기"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieer en maak opdracht aan"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar e criar atalho"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar e criar atalho"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать и создать быструю команду"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopírovať a vytvoriť skratku"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiraj in ustvari bližnjico"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyala ve Kestirme Oluştur"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép và tạo phím tắt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制并创建快捷指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製並建立捷徑"
+          }
+        }
+      }
+    },
     "Copy URL": {
       "extractionState": "manual",
       "localizations": {
@@ -11494,6 +11922,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "複製 URL"
+          }
+        }
+      }
+    },
+    "Couldn’t copy the URL. Select the URL and copy it manually.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die URL konnte nicht kopiert werden. Wähle die URL aus und kopiere sie manuell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido copiar la URL. Selecciónala y cópiala manualmente."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo copiar la URL. Selecciónala y cópiala manualmente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de copier l’URL. Sélectionnez-la et copiez-la manuellement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile copiare l’URL. Selezionalo e copialo manualmente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLをコピーできませんでした。URLを選択して手動でコピーしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL을 복사할 수 없습니다. URL을 선택하여 직접 복사하세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De URL kon niet worden gekopieerd. Selecteer de URL en kopieer deze handmatig."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível copiar o URL. Selecione o URL e copie-o manualmente."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível copiar o URL. Selecione o URL e copie-o manualmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось скопировать URL-адрес. Выделите его и скопируйте вручную."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL adresu sa nepodarilo skopírovať. Označte ju a skopírujte manuálne."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naslova URL ni bilo mogoče kopirati. Izberite ga in ga kopirajte ročno."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL kopyalanamadı. URL’yi seçip elle kopyalayın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể sao chép URL. Hãy chọn URL và sao chép thủ công."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法复制 URL。请选择该 URL 并手动复制。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法複製 URL。請選取該 URL 並手動複製。"
           }
         }
       }
@@ -25732,6 +26267,113 @@
         }
       }
     },
+    "Name the shortcut, then say its name to Siri to run it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib dem Kurzbefehl einen Namen und sage ihn Siri, um den Kurzbefehl auszuführen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponle un nombre al atajo y díselo a Siri para ejecutarlo."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponle un nombre al atajo y díselo a Siri para ejecutarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donnez un nom au raccourci, puis dites ce nom à Siri pour l’exécuter."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assegna un nome al comando rapido, poi pronuncialo a Siri per eseguirlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットに名前を付け、その名前をSiriに伝えて実行します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축어에 이름을 지정한 다음 Siri에게 그 이름을 말하면 단축어가 실행됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geef de opdracht een naam en zeg die naam tegen Siri om de opdracht uit te voeren."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome ao atalho e diga esse nome à Siri para executá-lo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome ao atalho e diga esse nome à Siri para o executar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дайте быстрой команде имя и произнесите его вслух, обращаясь к Siri, чтобы запустить команду."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomenujte skratku a potom povedzte jej názov Siri, čím ju spustíte."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poimenujte bližnjico, nato pa povejte njeno ime Siri, da jo zaženete."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kestirmeye bir ad verin, ardından çalıştırmak için Siri’ye bu adı söyleyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt tên cho phím tắt, sau đó nói tên đó với Siri để chạy phím tắt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为快捷指令命名，然后对 Siri 说出该名称即可运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "為捷徑命名，然後對 Siri 說出該名稱即可執行。"
+          }
+        }
+      }
+    },
     "Never calibrated": {
       "localizations": {
         "de": {
@@ -31698,6 +32340,113 @@
         }
       }
     },
+    "Prevent sleep while discharging and turn on charge management.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruhezustand beim Entladen verhindern und Ladesteuerung aktivieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evitar que el Mac entre en reposo durante la descarga y activar la gestión de carga."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evitar que la Mac entre en reposo durante la descarga y activar la gestión de carga."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empêcher la mise en veille pendant la décharge et activer la gestion de la charge."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedisci al Mac di andare in stop durante la scarica e attiva la gestione della ricarica."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放電中のスリープを防ぎ、充電管理を有効にします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "방전 중 Mac이 잠자기 상태로 전환되지 않도록 하고 충전 관리를 켭니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voorkom dat de Mac tijdens het ontladen in de sluimerstand gaat en schakel laadbeheer in."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir que o Mac entre em repouso durante a descarga e ativar a gestão de carga."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir que o Mac entre em repouso durante a descarga e ativar a gestão de carga."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запретить переход в спящий режим при разрядке и включить управление зарядкой."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zabrániť prechodu do režimu spánku počas vybíjania a zapnúť správu nabíjania."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepreči prehod v spanje med praznjenjem baterije in vklopi upravljanje polnjenja."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pil boşalırken Mac’in uykuya geçmesini engelle ve şarj yönetimini aç."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngăn máy Mac chuyển sang chế độ ngủ khi đang xả pin và bật tính năng quản lý sạc."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放电时防止 Mac 进入睡眠状态，并开启充电管理。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放電時防止 Mac 進入睡眠狀態，並開啟充電管理。"
+          }
+        }
+      }
+    },
     "Prevent your Mac from sleeping while charging or discharging. This enables Clamshell Mode while discharging.": {
       "extractionState": "manual",
       "localizations": {
@@ -36521,6 +37270,113 @@
         }
       }
     },
+    "Set up a shortcut for Siri": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehl für Siri einrichten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar un atajo para Siri"
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar un atajo para Siri"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurer un raccourci pour Siri"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura un comando rapido per Siri"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siriで実行するショートカットを設定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri로 실행할 단축어 설정"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Een opdracht voor Siri instellen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar um atalho para a Siri"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar um atalho para a Siri"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка быстрой команды для Siri"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavenie skratky pre Siri"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavitev bližnjice za Siri"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri için kestirme ayarlama"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thiết lập phím tắt cho Siri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置可通过 Siri 运行的快捷指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定可透過 Siri 執行的捷徑"
+          }
+        }
+      }
+    },
     "Settings": {
       "localizations": {
         "de": {
@@ -37371,6 +38227,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "顯示包含電量百分比、充電模式、功率、電池健康和溫度的橫幅通知。"
+          }
+        }
+      }
+    },
+    "Show battery details in a notification. This URL returns no value to Shortcuts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batteriedetails in einer Mitteilung anzeigen. Diese URL gibt keinen Wert an die App „Kurzbefehle“ zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los detalles de la batería en una notificación. Esta URL no devuelve ningún valor a Atajos."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los detalles de la batería en una notificación. Esta URL no devuelve ningún valor a Atajos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les détails de la batterie dans une notification. Cette URL ne renvoie aucune valeur à Raccourcis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra i dettagli della batteria in una notifica. Questo URL non restituisce alcun valore a Comandi Rapidi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バッテリーの詳細を通知で表示します。このURLは「ショートカット」に値を返しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배터리 세부 정보를 알림으로 표시합니다. 이 URL은 단축어 앱에 값을 반환하지 않습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toon de batterijgegevens in een melding. Deze URL geeft geen waarde door aan Opdrachten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar os detalhes da bateria em uma notificação. Este URL não retorna nenhum valor ao app Atalhos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar os detalhes da bateria numa notificação. Este URL não devolve qualquer valor à app Atalhos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать сведения о батарее в уведомлении. Этот URL-адрес не возвращает значение в приложение «Команды»."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zobraziť podrobnosti o batérii v hlásení. Táto URL adresa nevráti do apky Skratky žiadnu hodnotu."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikaži podrobnosti o bateriji v obvestilu. Ta naslov URL aplikaciji Bližnjice ne vrne nobene vrednosti."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pil ayrıntılarını bir bildirimde göster. Bu URL, Kestirmeler’e herhangi bir değer döndürmez."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị thông tin chi tiết về pin trong thông báo. URL này không trả về giá trị nào cho ứng dụng Phím tắt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在通知中显示电池详细信息。此 URL 不会向“快捷指令”返回任何值。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在通知中顯示電池詳細資訊。此 URL 不會將任何值傳回「捷徑」。"
           }
         }
       }
@@ -43997,6 +44960,113 @@
         }
       }
     },
+    "This copy of Stasis has no signing Team ID. If built-in Stasis actions stall or fail in Shortcuts, use the URLs below.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Kopie von Stasis fehlt die Team-ID für die Signatur. Wenn die integrierten Stasis-Aktionen in der App „Kurzbefehle“ hängen bleiben oder fehlschlagen, verwende die folgenden URLs."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta copia de Stasis no tiene un ID de equipo de firma. Si las acciones integradas de Stasis se bloquean o fallan en Atajos, usa las URL de abajo."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta copia de Stasis no tiene un ID de equipo de firma. Si las acciones integradas de Stasis dejan de responder o fallan en Atajos, usa las URL que aparecen abajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La signature de cette copie de Stasis ne comporte pas d’identifiant d’équipe. Si les actions intégrées de Stasis se bloquent ou échouent dans Raccourcis, utilisez les URL ci-dessous."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La firma di questa copia di Stasis non include un ID team. Se le azioni integrate di Stasis si bloccano o non funzionano in Comandi Rapidi, usa gli URL qui sotto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このStasisの署名にはチームIDがありません。「ショートカット」でStasisの内蔵アクションが応答しない場合や失敗する場合は、以下のURLを使用してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Stasis 사본의 서명에 팀 ID가 없습니다. 단축어 앱에서 Stasis 내장 동작이 멈추거나 실패하면 아래 URL을 사용하세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De ondertekening van deze versie van Stasis bevat geen team-ID. Als de ingebouwde taken van Stasis in Opdrachten vastlopen of mislukken, gebruik je de onderstaande URL’s."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A assinatura desta cópia do Stasis não inclui um ID de equipe. Se as ações integradas do Stasis travarem ou falharem no app Atalhos, use os URLs abaixo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A assinatura desta cópia do Stasis não inclui um ID de equipa. Se as ações integradas do Stasis bloquearem ou falharem na app Atalhos, use os URL abaixo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В подписи этой копии Stasis нет идентификатора команды разработчиков. Если встроенные действия Stasis зависают или завершаются с ошибкой в приложении «Команды», используйте URL-адреса ниже."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V podpise tejto kópie apky Stasis chýba ID tímu. Ak vstavané akcie apky Stasis v apke Skratky prestanú reagovať alebo zlyhajú, použite URL adresy uvedené nižšie."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V podpisu tega izvoda aplikacije Stasis manjka ID ekipe. Če se vgrajena dejanja aplikacije Stasis v aplikaciji Bližnjice ne odzivajo ali ne uspejo, uporabite spodnje naslove URL."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Stasis kopyasının imzasında ekip kimliği yok. Stasis’in yerleşik eylemleri Kestirmeler’de yanıt vermezse veya başarısız olursa aşağıdaki URL’leri kullanın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chữ ký của bản Stasis này không có ID nhóm. Nếu các tác vụ tích hợp của Stasis bị treo hoặc gặp lỗi trong ứng dụng Phím tắt, hãy dùng các URL bên dưới."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Stasis 副本的签名中没有团队 ID。如果 Stasis 的内置操作在“快捷指令”中卡住或运行失败，请使用下方的 URL。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Stasis 副本的簽署資訊中沒有團隊 ID。若 Stasis 的內建動作在「捷徑」中停止回應或執行失敗，請使用下方的 URL。"
+          }
+        }
+      }
+    },
     "Threshold below limit": {
       "localizations": {
         "de": {
@@ -47207,6 +48277,113 @@
           "stringUnit": {
             "state": "translated",
             "value": "Referencia del esquema de URL"
+          }
+        }
+      }
+    },
+    "URL copied. Couldn’t open Shortcuts. Create a shortcut manually in Shortcuts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL kopiert. Die App „Kurzbefehle“ konnte nicht geöffnet werden. Erstelle in der App „Kurzbefehle“ manuell einen Kurzbefehl."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha copiado la URL, pero no se ha podido abrir Atajos. Crea un atajo manualmente en la app Atajos."
+          }
+        },
+        "es-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se copió la URL, pero no se pudo abrir Atajos. Crea un atajo manualmente en la app Atajos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiée. Impossible d’ouvrir Raccourcis. Créez un raccourci manuellement dans l’app Raccourcis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiato. Impossibile aprire Comandi Rapidi. Crea manualmente un comando rapido nell’app Comandi Rapidi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLをコピーしました。「ショートカット」を開けませんでした。「ショートカット」アプリでショートカットを手動で作成してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL을 복사했지만 단축어 앱을 열 수 없습니다. 단축어 앱에서 직접 단축어를 생성하세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL gekopieerd. Opdrachten kon niet worden geopend. Maak handmatig een opdracht aan in de app Opdrachten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiado. Não foi possível abrir o app Atalhos. Crie um atalho manualmente no app Atalhos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiado. Não foi possível abrir a app Atalhos. Crie um atalho manualmente na app Atalhos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL-адрес скопирован. Не удалось открыть приложение «Команды». Создайте быструю команду вручную в приложении «Команды»."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL adresa bola skopírovaná. Apku Skratky sa nepodarilo otvoriť. Vytvorte skratku manuálne v apke Skratky."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naslov URL je kopiran. Aplikacije Bližnjice ni bilo mogoče odpreti. V aplikaciji Bližnjice ročno ustvarite bližnjico."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL kopyalandı. Kestirmeler açılamadı. Kestirmeler uygulamasında elle bir kestirme oluşturun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép URL nhưng không thể mở ứng dụng Phím tắt. Hãy tạo phím tắt theo cách thủ công trong ứng dụng Phím tắt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 URL，但无法打开“快捷指令”。请在“快捷指令”中手动创建快捷指令。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製 URL，但無法打開「捷徑」。請在「捷徑」中手動建立捷徑。"
           }
         }
       }

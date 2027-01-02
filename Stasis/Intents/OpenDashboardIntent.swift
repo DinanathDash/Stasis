@@ -8,7 +8,7 @@ struct OpenDashboardIntent: AppIntent {
     static let openAppWhenRun: Bool = true
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         guard let appDelegate = AppDelegate.shared,
               let _ = await appDelegate.ensureServicesReady()
         else {
