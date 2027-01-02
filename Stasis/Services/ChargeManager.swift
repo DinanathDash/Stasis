@@ -110,6 +110,18 @@ class ChargeManager {
                     break
                 } catch is CancellationError {
                     return
+                } catch XPCError.commandRejected(let message) {
+                    // A reply proves the connection works. Retrying a rejected
+                    // write or sending the user to Login Items cannot fix it.
+                    guard !Task.isCancelled else { return }
+                    self.daemonSyncError = true
+                    self.logger.error("Charging helper rejected settings: \(message)")
+                    if !self.hasShownDaemonErrorAlert {
+                        self.hasShownDaemonErrorAlert = true
+                        NSAlert.show(title: String(localized: "Daemon Error - Settings Not Synced"),
+                                     message: message, style: .warning)
+                    }
+                    return
                 } catch {
                     guard !Task.isCancelled else { return }
                     self.logger.error("Failed to sync settings to daemon (attempt \(attempt)): \(error.localizedDescription)")
