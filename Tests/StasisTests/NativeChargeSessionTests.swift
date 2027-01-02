@@ -19,17 +19,18 @@ final class NativeChargeSessionTests: XCTestCase {
 
     private let backend = Backend()
     private let suite = UUID().uuidString
-    private lazy var defaults = UserDefaults(suiteName: suite)!
-    private func session() -> NativeChargeSession {
-        NativeChargeSession(backend: backend, defaults: defaults)
+    private func session() throws -> NativeChargeSession {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        return NativeChargeSession(backend: backend, defaults: defaults)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         super.tearDown()
     }
 
     func testUnmanagedStartupAndNoOpDoNotClaimLimit() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set(100, forKey: "nativeChargeOriginalLimit")
         try session().restore()
         try session().apply(80)

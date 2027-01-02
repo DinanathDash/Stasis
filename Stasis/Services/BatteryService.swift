@@ -6,11 +6,14 @@ import smc_power
 enum XPCError: LocalizedError {
     case helperUnavailable
     case commandFailed(String)
+    case commandRejected(String)
 
     var errorDescription: String? {
         switch self {
         case .helperUnavailable:
             "XPC helper is unavailable"
+        case let .commandRejected(message):
+            message
         case let .commandFailed(message):
             "Command failed: \(message)"
         }
@@ -553,7 +556,7 @@ class BatteryService {
                     if success {
                         gate.finish()
                     } else {
-                        gate.finish(throwing: XPCError.commandFailed(errorMessage ?? "Unknown error"))
+                        gate.finish(throwing: XPCError.commandRejected(errorMessage ?? String(localized: "Daemon Error - Settings Not Synced")))
                     }
                 }
             }

@@ -14,7 +14,7 @@ public enum NativeChargeError: LocalizedError {
         case .unavailable:
             return "Native charge control is unavailable on this Mac."
         case .unsupportedLimit:
-            return "This charge limit is not supported by macOS (supported: 80, 85, 90, 95, 100)."
+            return "This charge limit is not supported by macOS."
         case .failed(let message):
             return message
         }
@@ -122,7 +122,6 @@ public final class NativeChargeSession {
         }
         clearOwnership()
     }
-
 }
 
 // MARK: - PowerUI Private Framework Backend
