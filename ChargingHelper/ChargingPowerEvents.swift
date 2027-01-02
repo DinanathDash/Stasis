@@ -260,11 +260,12 @@ enum ChargingPowerEvents {
 
     // MARK: - macOS 27 (PowerUI)
     @discardableResult
-    private static func evaluateStateNative(percent: UInt8, limit: UInt8, force: Bool) -> (Bool, String?) {
+    private static func evaluateStateNative(percent: UInt8, limit requested: UInt8, force: Bool) -> (Bool, String?) {
         guard let session = ChargingPowerState.nativeSession else {
             return (false, "nativeSession unexpectedly nil")
         }
 
+        let limit = UInt8(ChargingPowerState.snapToPowerUI(Int(requested), session: session))
         let sailingActive = ChargingSettings.sailingMode && chargingMode == .standard
         let sailingThreshold = sailingActive
             ? powerUISailingThreshold(limit: limit, session: session).map(UInt8.init)

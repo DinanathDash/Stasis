@@ -57,28 +57,92 @@ struct ChargingSettingsView: View {
     }
 
     private var sailingResumePercentage: Int {
-        chargeLimit - sailingModeLimit
+        (capabilities.effectiveChargeLimit(chargeLimit) ?? chargeLimit) - sailingModeLimit
     }
 
-    /// PowerUI (macOS 26/27) only supports discrete charge-limit steps (80, 85, 90, 95, 100),
-    /// so the sailing threshold must land on one of those steps below `limit` — i.e. a multiple
-    /// of 5, between 5 and `limit - 80`. Clamps (and snaps to 5s) whatever value is currently set.
-    private func clampedSailingModeLimit(for limit: Int) -> Int {
-        guard capabilities.nativeMode else {
-            return min(max(sailingModeLimit, 1), 20)
+    private var nativeThresholds: [Int] {
+        capabilities.nativeSailingDrops(for: chargeLimit)
+    }
+
+    private func clampedSailingModeLimit() -> Int {
+        guard capabilities.nativeMode else { return min(max(sailingModeLimit, 1), 20) }
+        return nativeThresholds.last { $0 <= sailingModeLimit } ?? nativeThresholds.first ?? 5
+    }
+
+    @State private var enteredLimit = ""
+
+    private func chargeLimitSlider(_ choices: [Int]) -> some View {
+        let selection = Binding<Double>(
+            get: {
+                let target = capabilities.effectiveChargeLimit(chargeLimit) ?? chargeLimit
+                return Double(choices.firstIndex(of: target) ?? 0)
+            },
+            set: { position in
+                let index = Int(position.rounded())
+                guard choices.indices.contains(index) else { return }
+                chargeLimit = choices[index]
+            }
+        )
+        return Slider(value: selection, in: 0...Double(choices.count - 1), step: 1)
+    }
+
+    @ViewBuilder private var chargeLimitControl: some View {
+        let choices = capabilities.chargeLimits
+        let draft = Int(enteredLimit)
+        let valid = draft.map { choices.contains($0) } ?? false
+        if choices.count > 1 {
+            LabeledContent("Charge limit") {
+                HStack(spacing: 8) {
+                    chargeLimitSlider(choices)
+                    TextField("Charge limit", text: $enteredLimit)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(width: 46)
+                        .onSubmit { commitLimit() }
+                        .onExitCommand { enteredLimit = String(chargeLimit) }
+                    Text(verbatim: NumberFormatter().percentSymbol ?? "%")
+                    Button("Apply") { commitLimit() }
+                        .disabled(!valid || draft == chargeLimit)
+                }
+            }
+            .onAppear { enteredLimit = String(chargeLimit) }
+            .onChange(of: chargeLimit) { _, value in enteredLimit = String(value) }
+
+            HStack {
+                Text("Available limits: \(PercentageFormatter.supportedLimits(choices))")
+                if !capabilities.nativeMode {
+                    Spacer()
+                    Text("Steps of \(1.formattedPercentage)")
+                }
+            }
+            .foregroundStyle(.secondary)
+            if let effective = capabilities.effectiveChargeLimit(chargeLimit) {
+                if effective != chargeLimit || !valid {
+                    Text("Unsupported limit. Current target: \(effective.formattedPercentage)")
+                        .foregroundStyle(.orange)
+                } else if draft != chargeLimit {
+                    Text("Current target: \(effective.formattedPercentage)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if !helperManager.isInstalled || chargeManager.daemonSyncError {
+                Text("Daemon Error - Settings Not Synced").foregroundStyle(.orange)
+            }
+        } else {
+            Text("Charge management is not supported on this device.")
         }
-        let lower = 5
-        let upper = max(lower, limit - 80)
-        let snapped = (sailingModeLimit / 5) * 5
-        return min(max(snapped, lower), upper)
     }
 
-    /// Re-persists `sailingModeLimit` if it's no longer valid for the current charge limit —
-    /// e.g. it was set at a higher limit and the limit was since lowered, or the device is in
-    /// PowerUI native mode where only 5%-step thresholds are valid.
+    private func commitLimit() {
+        guard let value = Int(enteredLimit), capabilities.chargeLimits.contains(value) else { return }
+        chargeLimit = value
+        enteredLimit = String(value)
+    }
+
     private func reclampSailingModeLimitIfNeeded() {
         guard sailingMode else { return }
-        let clamped = clampedSailingModeLimit(for: chargeLimit)
+        let clamped = clampedSailingModeLimit()
         if clamped != sailingModeLimit {
             sailingModeLimit = clamped
         }
@@ -97,7 +161,7 @@ struct ChargingSettingsView: View {
                         }
                     )
                 )
-                .disabled(!hasAnyControl)
+                .disabled(!hasAnyControl && !manageCharging)
 
                 if helperManager.helperStatus == .requiresApproval {
                     LabeledContent {
@@ -119,24 +183,7 @@ struct ChargingSettingsView: View {
                 }
 
                 if manageCharging {
-                    LabeledContent {
-                        HStack(spacing: 8) {
-                            Slider(
-                                value: Binding(
-                                    get: { Double(chargeLimit) },
-                                    set: { chargeLimit = Int($0) }
-                                ),
-                                in: (capabilities.nativeMode ? 80.0 : 50.0) ... 100.0,
-                                step: 5
-                            )
-                            Text(chargeLimit.formattedPercentage)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(width: 40, alignment: .trailing)
-                        }
-                    } label: {
-                        Text("Charge limit")
-                    }
+                    chargeLimitControl
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -150,7 +197,7 @@ struct ChargingSettingsView: View {
             } footer: {
                 if !hasAnyControl {
                     Text("Charge management is not supported on this device.")
-                } else if manageCharging {
+                } else if manageCharging && !capabilities.nativeMode {
                     Text(
                         "For reliable charge management, ensure that \"Optimize Battery Charging\" is disabled and Apple's native Charge Limit is exactly at **\(100.formattedPercentage)** in **System Settings → Battery**."
                     )
@@ -201,7 +248,7 @@ struct ChargingSettingsView: View {
                 }
                 .id(SettingsSectionID.chargingSleepPrevention)
 
-                if capabilities.nativeMode && chargeLimit <= 80 {
+                if capabilities.nativeMode && nativeThresholds.isEmpty {
                     Section {
                         Text("Sailing mode requires a charge limit above 80% on this device.")
                             .foregroundStyle(.secondary)
@@ -222,19 +269,20 @@ struct ChargingSettingsView: View {
                         if sailingMode {
                             LabeledContent {
                                 HStack(spacing: 8) {
-                                    if capabilities.nativeMode && chargeLimit <= 85 {
-                                        Text("5%")
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 40, alignment: .trailing)
+                                    if capabilities.nativeMode {
+                                        Picker("Threshold below limit", selection: $sailingModeLimit) {
+                                            ForEach(nativeThresholds, id: \.self) { value in
+                                                Text(value.formattedPercentage).tag(value)
+                                            }
+                                        }.labelsHidden()
                                     } else {
                                         Slider(
                                             value: Binding(
-                                                get: { Double(clampedSailingModeLimit(for: chargeLimit)) },
+                                                get: { Double(clampedSailingModeLimit()) },
                                                 set: { sailingModeLimit = Int($0) }
                                             ),
-                                            in: (capabilities.nativeMode ? 5.0 : 1.0) ... (capabilities.nativeMode ? Double(chargeLimit - 80) : 20.0),
-                                            step: capabilities.nativeMode ? 5.0 : 1.0
+                                            in: 1.0 ... 20.0,
+                                            step: 1.0
                                         )
                                         Text(sailingModeLimit.formattedPercentage)
                                             .monospacedDigit()

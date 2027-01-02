@@ -229,7 +229,7 @@ class BatteryService {
                     return
                 }
 
-                helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, nativeMode, dischargeOnlyFallback in
+                helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, nativeMode, dischargeOnlyFallback, limits in
                     gate.finish(
                         returning: DeviceCapabilities(
                             chargingControl: chargingControl,
@@ -237,6 +237,7 @@ class BatteryService {
                             hasMagSafe: hasMagSafe,
                             magsafeLEDControl: magsafeLEDControl,
                             nativeMode: nativeMode,
+                            nativeLimits: limits.map(Int.init),
                             dischargeOnlyFallback: dischargeOnlyFallback
                         )
                     )
