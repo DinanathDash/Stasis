@@ -19,7 +19,7 @@ struct ShortcutsHelpView: View {
         var items: [ShortcutItem] = [
             ShortcutItem(
                 title: "Open Dashboard",
-                description: "Open the main Stasis dashboard and settings window.",
+                description: "Open the Stasis dashboard.",
                 urlString: "stasis://dashboard",
                 exampleCLI: "open \"stasis://dashboard\""
             ),

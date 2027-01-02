@@ -31,6 +31,8 @@ struct BatteryMetrics: Codable, Equatable {
     var osBatteryCurrent: Double?
     var fullChargeCapacityMAh: Double?
     var powerSampleTime: Double?
+    var powerSnapshot: DashboardBatterySnapshot?
+    var hasPowerReading = false
     var batteryPower: Double = 0
     var systemInputPower: Double = 0
     var outputPower: Double = 0

@@ -42,8 +42,7 @@ class SMCReaderConnection {
                 guard let self, let newConnection, self.connection === newConnection else { return }
                 self.logger.error("XPC connection invalidated")
                 self.connection = nil
-                self.reconnectTask?.cancel()
-                self.reconnectTask = nil
+                self.scheduleReconnect()
             }
         }
 

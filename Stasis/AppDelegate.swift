@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var significantEnergyService: SignificantEnergyService!
     private var notchHUDManager: NotchHUDManager!
     private var settingsWindowController: SettingsWindowController!
+    private let dashboardWindowController = DashboardWindowController()
     private var menu: NSMenu!
     private let updaterManager = UpdaterManager.shared
     private var settingsObservation: Task<Void, Never>?
@@ -55,6 +56,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (batteryService, chargeManager, viewModel, calibrationManager)
         }
         return nil
+    }
+
+    @objc func showDashboardWindow() {
+        Task { @MainActor [weak self] in
+            guard let self, let (service, _, model, _) = await ensureServicesReady() else { return }
+            dashboardWindowController.showDashboard(viewModel: model, batteryService: service)
+        }
     }
 
     @objc func showSettingsWindow() {
@@ -229,7 +237,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     .showBatteryCycleCount,
                     .showBatteryHealth, .showBatteryTemperature, .showUptime,
                     .showBatteryMode, .showInternalPower, .showExternalPower,
-                    .showPowerDistribution,
+                    .showPowerDistribution, .showSessionEnergy,
                     .showTwoDecimalPowerValues,
                     .showOutputPortsText, .outputVisualizationMode,
                     .manageCharging, .showAdvancedChargingControls,
@@ -247,6 +255,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while !Task.isCancelled {
                 await Self.waitForObservationChange {
                     _ = viewModel.adapterConnected
+                    _ = viewModel.shouldShowSessionEnergy
                 }
                 guard !Task.isCancelled else { break }
                 let isAlive: Bool = {
@@ -284,6 +293,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                self.batteryService?.invalidateAfterWake()
                 self.chargeManager?.forceSyncSettings()
                 self.batteryService?.scheduleSinglePoll()
             }

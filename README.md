@@ -25,7 +25,7 @@ Stasis gives you real-time insight into your MacBook's power system and lets you
 - **Battery Calibration Service** — Guided 3-stage calibration workflow (**Discharge to 15% → Recharge to 100% → Rest at 100%**) to recalibrate your battery gauge and SMC sensors.
 - **Dynamic Island Notch HUD** — Sleek hardware notch overlay for charging state notifications and power alerts, powered by `TopWindowElevator` to stay visible above system UI and lock screens.
 - **Multi-Port & Accessory Detection** — Detects USB-C, MagSafe, and USB Hub power sources with custom icon rendering and a two-decimal high-precision power toggle.
-- **Live Power Dashboard** — Real-time voltage, current, wattage, temperature, battery health, and cycle count in a compact menu bar dropdown.
+- **Live Power Dashboard** — Open the Dashboard from the menu bar to see live power flow, battery health, and recent activity. History records while the dashboard is visible and resets when Stasis quits.
 - **Power Flow Diagram** — Dynamic Sankey visualization of real-time power distribution across charger, battery, and system.
 - **MagSafe LED Control** — Automatically sets your MagSafe LED indicator to green when at charge limit and orange while actively charging.
 - **Multi-Language Support** — Fully localized across 17 languages (including English, German, Spanish, French, Italian, Dutch, Brazilian & European Portuguese, Simplified & Traditional Chinese, Japanese, Korean, Russian, Turkish, Vietnamese, Slovak, and Slovenian) with an in-app language switcher.
@@ -73,7 +73,7 @@ Stasis registers native App Intents and Siri Shortcuts (Note: Features marked wi
 - **`Toggle Force Discharge`**: Run your MacBook on battery power while plugged in.
 - **`Start / Cancel Battery Calibration`**: Initiate or stop an automated calibration cycle.
 - **`Toggle Heat Protection`** & **`Set Heat Protection Temperature`**: Manage thermal limits.
-- **`Open Dashboard`**: Open the menu bar dropdown or Settings window programmatically.
+- **`Open Dashboard`**: Open the live dashboard or choose Settings. Use **Open Menu Bar** for the dropdown.
 
 ### 2. Apps Using Significant Energy
 Stasis monitors running macOS applications in real-time to identify high-energy consumers:

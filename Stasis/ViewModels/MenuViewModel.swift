@@ -21,13 +21,18 @@ class MenuViewModel {
     }
 
     var batteryPercentageText: String = 0.formattedPercentage
-    var powerSourceText: String = .init(localized: "Battery")
+    var powerSourceText: String { Self.formatPowerSourceText(for: menuPower) }
     var timeRemainingText: String = .init(localized: "Calculating...")
     var uptimeText: String = "00:00"
     var batteryModeText: String = .init(localized: "Unknown")
     var batteryTemperatureText: String = "0°C"
-    var externalInputText: String = "0V @ 0A"
-    var internalInputText: String = "0V @ 0A"
+    private(set) var menuPower = PowerTelemetry(battery: BatteryMetrics(), adapter: AdapterMetrics())
+    var externalInputText: String {
+        Self.electricalReading(volts: menuPower.adapterVolts, amps: menuPower.adapterAmps, watts: menuPower.adapterWatts)
+    }
+    var internalInputText: String {
+        Self.electricalReading(volts: menuPower.batteryVolts, amps: menuPower.batteryAmps, watts: menuPower.batteryWatts)
+    }
     var cycleCountText: String = "0"
     var batteryHealthText: String = 100.formattedPercentage
     var sessionEnergyText: String = "0.00 Wh"
@@ -41,7 +46,6 @@ class MenuViewModel {
     var outputPower: Double = 0
     var outputPortPowers: [OutputPortPower] = []
     var outputPortDetailsText: String = .init(localized: "None")
-    var powerSource: PowerSource = .battery
     var isCharging: Bool = false
     var hasMultiPort: Bool = false
     var connectedAccessories: [AccessoryType] = []
@@ -131,6 +135,7 @@ class MenuViewModel {
                 withObservationTracking {
                     _ = batteryService.metrics
                     _ = batteryService.adapterMetrics
+                    _ = batteryService.helperSampleTime
                 } onChange: {
                     Task { @MainActor in
                         gate.resume()
@@ -245,6 +250,7 @@ class MenuViewModel {
         from metrics: BatteryMetrics,
         adapter: AdapterMetrics
     ) {
+        updateMenuPower(from: metrics, adapter: adapter)
         let safeMetrics = metrics
         let now = Date()
         let logicallyPluggedIn = safeMetrics.externalConnected
@@ -256,16 +262,6 @@ class MenuViewModel {
                 : safeMetrics.batteryPercentage
         displayPercentage = percentage
         batteryPercentageText = percentage.formattedPercentage
-
-        let derivedPowerSource = derivePowerSource(
-            battery: safeMetrics,
-            adapter: adapter
-        )
-
-        powerSourceText = formatPowerSourceText(
-            source: derivedPowerSource,
-            adapterCapacityWatts: adapter.adapterCapacityWatts
-        )
 
         // Target time estimator is designed for plugged-in charging to a target limit.
         // When on battery power, always display the battery discharge time remaining.
@@ -281,7 +277,6 @@ class MenuViewModel {
                 currentCapacity: safeMetrics.currentCapacity,
                 maxCapacity: safeMetrics.maxCapacity,
                 batteryCurrent: safeMetrics.batteryCurrent,
-                powerSource: derivedPowerSource,
                 isCharging: safeMetrics.isCharging,
                 adapterConnected: safeMetrics.externalConnected,
                 batteryPercentage: percentage
@@ -344,22 +339,6 @@ class MenuViewModel {
 
         batteryTemperatureText =
             "\(safeMetrics.batteryTemperature.formatted(.number.precision(.fractionLength(1))))°C"
-
-        let voltageFormat = FloatingPointFormatStyle<Double>.number.precision(
-            .fractionLength(2)
-        )
-        let currentFormat = FloatingPointFormatStyle<Double>.number.precision(
-            .fractionLength(2)
-        )
-        let powerFormat = FloatingPointFormatStyle<Double>.number.precision(
-            .fractionLength(2)
-        )
-
-        externalInputText =
-            "\(adapter.adapterVoltage.formatted(voltageFormat))V @ \(adapter.adapterCurrent.formatted(currentFormat))A (\(adapter.adapterPower.formatted(powerFormat))W)"
-
-        internalInputText =
-            "\(safeMetrics.batteryVoltage.formatted(voltageFormat))V @ \(safeMetrics.batteryCurrent.formatted(currentFormat))A (\(abs(safeMetrics.batteryPower).formatted(powerFormat))W)"
 
         if !physicallyPluggedIn {
             if disconnectTime == nil {
@@ -482,7 +461,6 @@ class MenuViewModel {
 
         hasMultiPort = safeMetrics.hasMultiPort
         connectedAccessories = safeMetrics.connectedAccessories
-        powerSource = derivedPowerSource
         isCharging = metrics.isCharging
         adapterConnected = adapter.adapterConnected
 
@@ -499,19 +477,6 @@ class MenuViewModel {
         }()
 
         batteryHealthText = healthToShow.formattedPercentage
-    }
-
-    private func derivePowerSource(
-        battery: BatteryMetrics,
-        adapter _: AdapterMetrics
-    ) -> PowerSource {
-        guard battery.externalConnected else { return .battery }
-
-        if battery.batteryPower >= -0.5 {
-            return .acAdapter
-        } else {
-            return .both
-        }
     }
 
     private func updateUptimeText() {
@@ -555,7 +520,22 @@ class MenuViewModel {
         uptimeTask = nil
     }
 
+    static func electricalReading(volts: Double?, amps: Double?, watts: Double?) -> String {
+        guard let watts else { return String(localized: "Unknown") }
+        let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2))
+        let power = "\(abs(watts).formatted(format))W"
+        guard let volts, let amps else { return power }
+        return "\(volts.formatted(format))V @ \(amps.formatted(format))A (\(power))"
+    }
+
+    private func updateMenuPower(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
+        menuPower = PowerTelemetry.current(
+            battery: metrics, adapter: adapter, helperSampleTime: batteryService.helperSampleTime
+        )
+    }
+
     func menuWillOpen() {
+        updateMenuPower(from: batteryService.metrics, adapter: batteryService.adapterMetrics)
         updateUptimeText()
         startUptimeTimer()
         batteryService.enableFastPolling()
@@ -582,7 +562,6 @@ class MenuViewModel {
             currentCapacity: 0,
             maxCapacity: 0,
             batteryCurrent: 0,
-            powerSource: powerSource,
             isCharging: isCharging,
             adapterConnected: powerSource != .battery,
             batteryPercentage: displayPercentage
@@ -594,7 +573,6 @@ class MenuViewModel {
         currentCapacity: Int,
         maxCapacity: Int,
         batteryCurrent: Double,
-        powerSource _: PowerSource,
         isCharging: Bool,
         adapterConnected: Bool,
         batteryPercentage: Int
@@ -770,10 +748,10 @@ class MenuViewModel {
         return currentTrendMinutes
     }
 
-    private func formatPowerSourceText(
-        source: PowerSource,
-        adapterCapacityWatts: Int
-    ) -> String {
+    static func formatPowerSourceText(for reading: PowerTelemetry) -> String {
+        let connection: PowerSource? = reading.adapterConnected.map { $0 ? .acAdapter : .battery }
+        guard let source = reading.powerSource ?? connection else { return String(localized: "Unknown") }
+        let adapterCapacityWatts = reading.adapterRatedWatts ?? 0
         let hasCapacity = adapterCapacityWatts > 0
         switch source {
         case .battery:

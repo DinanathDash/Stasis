@@ -20,6 +20,13 @@ struct StasisApp: App {
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button {
+                    appDelegate.showDashboardWindow()
+                } label: {
+                    Label("Open Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                }
+                .keyboardShortcut("d", modifiers: .command)
+
+                Button {
                     appDelegate.showSettingsWindow()
                 } label: {
                     Label("Settings...", systemImage: "gearshape")

@@ -190,7 +190,8 @@ nonisolated final class IOKitService: @unchecked Sendable {
         guard batteryService != 0 else { return }
         fetchCalibratedHealthIfNeeded()
 
-        let powerInfo = getPowerSourceInfo() as? [String: Any]
+        let powerInfo = getPowerSourceInfo()
+        lazy var estimateSeconds = IOPSGetTimeRemainingEstimate()
         var batteryMetrics = BatteryMetrics()
         var adapterMetrics = AdapterMetrics()
 
@@ -205,7 +206,7 @@ nonisolated final class IOKitService: @unchecked Sendable {
                 getTimeToFull(powerInfo: powerInfo) ?? -1
         } else {
             batteryMetrics.timeRemaining =
-                getTimeRemaining(powerInfo: powerInfo) ?? -1
+                getTimeRemaining(powerInfo: powerInfo, estimateSeconds: estimateSeconds) ?? -1
         }
 
         var properties = [String: Any]()
@@ -223,6 +224,9 @@ nonisolated final class IOKitService: @unchecked Sendable {
         batteryMetrics.calibratedBatteryHealth = calibratedHealthCache
 
         batteryMetrics.hasPowerSourceData = (powerInfo != nil)
+        batteryMetrics.powerSnapshot = DashboardBatterySnapshot(
+            properties: properties, powerInfo: powerInfo ?? [:], estimateSeconds: estimateSeconds
+        )
         batteryMetrics.powerSampleTime = ProcessInfo.processInfo.systemUptime
 
         if let current = powerInfo?[kIOPSCurrentKey] as? NSNumber {
@@ -275,13 +279,16 @@ nonisolated final class IOKitService: @unchecked Sendable {
         continuation?.yield((batteryMetrics, adapterMetrics))
     }
 
-    private nonisolated func getPowerSourceInfo() -> CFDictionary? {
-        let snapshot = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        let sources =
-            IOPSCopyPowerSourcesList(snapshot).takeRetainedValue() as Array
-        guard let source = sources.first else { return nil }
-        return IOPSGetPowerSourceDescription(snapshot, source)
-            .takeUnretainedValue()
+    private func getPowerSourceInfo() -> [String: Any]? {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for source in sources {
+            guard let info = IOPSGetPowerSourceDescription(snapshot, source)?.takeUnretainedValue() as? [String: Any],
+                  info[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  info[kIOPSIsPresentKey] as? Bool != false else { continue }
+            return info
+        }
+        return nil
     }
 
     private nonisolated func getPropertyValue<T>(
@@ -404,7 +411,9 @@ nonisolated final class IOKitService: @unchecked Sendable {
         return parsed
     }
 
-    private func getTimeRemaining(powerInfo: [String: Any]?) -> Int? {
+    private func getTimeRemaining(
+        powerInfo: [String: Any]?, estimateSeconds: @autoclosure () -> TimeInterval
+    ) -> Int? {
         if let timeToEmpty = powerInfo?[kIOPSTimeToEmptyKey] as? Int,
            timeToEmpty > 0,
            timeToEmpty != Int(kIOPSTimeRemainingUnknown),
@@ -439,7 +448,7 @@ nonisolated final class IOKitService: @unchecked Sendable {
             return avgTimeToEmpty
         }
 
-        let estimate = IOPSGetTimeRemainingEstimate()
+        let estimate = estimateSeconds()
         if estimate > 0, estimate != kIOPSTimeRemainingUnknown, estimate != kIOPSTimeRemainingUnlimited {
             return Int(estimate)
         }
