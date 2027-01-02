@@ -1,90 +1,67 @@
-# Stasis Automation & Apple Shortcuts Guide
+# Stasis automation with Shortcuts and Siri
 
-Stasis provides powerful automation options via **Custom URL Schemes (`stasis://...`)** and **Command-Line (CLI)** triggers. This allows 100% reliable integration with **Apple Shortcuts**, **Raycast**, **Alfred**, **Hammerspoon**, and **Terminal scripts**, without requiring an Apple Developer Account or hitting macOS code-signing restrictions.
+## Create a shortcut
 
----
+Start with **Get Battery Status**. It shows a notification without changing your charging settings.
 
-## 1. Why Use URL Scheme (`stasis://`) Automation?
+1. In Stasis, open **Settings → Shortcuts & Help**.
+2. Find **Get Battery Status** and choose **Copy & Create Shortcut**. Stasis copies `stasis://status` and asks Shortcuts to open a blank shortcut.
+3. Add a **URL** action and paste the copied address. Add **Open URLs** immediately below it so it receives the URL.
+4. Name the shortcut, for example **Show my Stasis battery**, and click Run. Allow Stasis notifications if prompted.
+5. Say “Siri, Show my Stasis battery.”
 
-When downloading ad-hoc signed releases from GitHub (without an Apple Developer Program certificate), macOS security restricts out-of-process XPC communication for native App Intents (`BackgroundShortcutRunner`).
+If the editor doesn't open, create a new shortcut in Shortcuts and continue from step 3. To repair an existing workflow, replace the failing Stasis action with **URL → Open URLs**. The status URL displays a notification only. If another action needs the battery reading as input, use the native **Get Battery Status** action on a build that supports it.
 
-By using Stasis's **`stasis://` URL Scheme**, you bypass these restrictions entirely. The macOS CoreServices URL router delivers commands directly to the running Stasis application in-process with zero friction.
+## Why a built-in Stasis action can stall
 
----
+GitHub release builds are signed ad hoc and have no Apple Team ID. Shortcuts can list their native App Intents even when macOS cannot connect to Stasis to run them. A spinner followed by `LinkDaemon.ProcessRegistry.Errors error 0` can indicate this problem. **Open URLs** uses the app's registered URL scheme instead.
 
-## 2. Using Stasis in Apple's Shortcuts App
+A separate limitation applies to **Start Battery Calibration**. Stasis needs both adapter control and charging control to run the full cycle. Calibration is unavailable on Macs using native charge limits. Changing the signing identity or opening a URL does not enable that capability. On a supported Mac, wait for a fresh battery reading and let any active override or calibration finish before starting a new cycle.
 
-You can build custom workflows in the macOS **Shortcuts** app in just a few clicks:
+## URL reference
 
-1. Open the **Shortcuts** app on your Mac.
-2. Create a new Shortcut.
-3. Search for and add the **Open URL** action.
-4. Paste any command from the table below into the URL field (for example: `stasis://charge-limit?value=80`).
-5. Run your shortcut via menu bar, keyboard shortcut, Dock icon, or Siri!
+You can also open a Stasis URL from Terminal, Raycast, Alfred or a script. For a test with no notification requirement, run `open "stasis://menu"`. A successful `open` command means macOS accepted the URL for delivery. Check Stasis to confirm the result.
 
+| Action | URL |
+| --- | --- |
+| Open menu | `stasis://menu` |
+| Open Settings | `stasis://settings` |
+| Open Dashboard | `stasis://dashboard` |
+| Show battery status | `stasis://status` |
+
+The commands below can change charging settings or start a battery cycle. Some enable managed charging. Only use a command if your Mac supports the action and you want to apply the change. For switches, an explicit `enable=true` or `enable=false` avoids toggling the setting each time the shortcut runs.
+
+| Action | Example URL |
+| --- | --- |
+| Set charge limit | `stasis://charge-limit?value=80` |
+| Top up to 100% | `stasis://topup?enable=true` |
+| Enable sailing mode | `stasis://sailing?enable=true` |
+| Set sailing range | `stasis://sailing-limit?value=5` |
+| Force discharge | `stasis://force-discharge?enable=true` |
+| Start calibration | `stasis://calibrate?action=start` |
+| Cancel calibration | `stasis://calibrate?action=cancel` |
+| Enable heat protection | `stasis://heat-protection?enable=true` |
+| Set heat protection threshold | `stasis://heat-protection-limit?value=35` |
+| Enable MagSafe LED control | `stasis://magsafe-led?enable=true` |
+| Prevent sleep while discharging | `stasis://sleep-while-discharging?enable=true` |
+
+If an older shortcut uses `stasis://calibrate`, specify exactly one action, either `?action=start` or `?action=cancel`. Stasis rejects missing, repeated and unrecognized actions on this URL to avoid starting a cycle by mistake.
+
+## Check a development build
+
+The native actions in [Stasis/Intents](Stasis/Intents) use Apple's App Intents framework. To inspect the installed app without changing it, run these commands.
+
+```sh
+codesign --verify --deep --strict /Applications/Stasis.app
+codesign -dv /Applications/Stasis.app 2>&1 | grep '^TeamIdentifier='
 ```
-+-------------------------------------------------------------+
-| [Shortcuts App]                                             |
-|                                                             |
-|   Open URL [ stasis://charge-limit?value=80 ]               |
-|                                                             |
-+-------------------------------------------------------------+
+
+`TeamIdentifier=not set` means the app has no signing team. A valid ad hoc signature can still pass the first check.
+
+To build locally with your own team, configure an Apple Development signing identity in Xcode. Select the same team for the app, XPC reader, charging helper and SMC framework. Alternatively, replace `YOURTEAMID` below with your ten-character Team ID. **This developer script quits and replaces the installed Stasis app.**
+
+```sh
+STASIS_DEVELOPMENT_TEAM=YOURTEAMID ./build_and_install.sh
 ```
 
----
-
-## 3. Command-Line & Scripting Usage (`open`)
-
-You can trigger any Stasis command from **Terminal**, **Bash / Zsh scripts**, **AppleScript**, **Raycast**, or **Alfred** using the macOS `open` command:
-
-```bash
-# Example: Set battery charge limit to 80%
-open "stasis://charge-limit?value=80"
-
-# Example: Enable Top-Up to 100%
-open "stasis://topup?enable=true"
-
-# Example: Toggle Sailing Mode
-open "stasis://sailing"
-```
-
-In AppleScript:
-```applescript
-do shell script "open 'stasis://charge-limit?value=80'"
-```
-
----
-
-## 4. Complete URL Scheme Reference
-
-Every Stasis command supports both full parameter assignment (`?enable=true`/`false`) and automatic toggling when omitted.
-
-> **Note on macOS 27+ Compatibility:** Manual charging controls marked with an asterisk (*) are gracefully disabled on macOS 27 due to OS-level restrictions where Apple has locked down SMC keys, preventing forced discharging below the system's 80% charge limit.
-
-| Action | URL Scheme Command | Example Terminal Command |
-| :--- | :--- | :--- |
-| **Open Dashboard** | `stasis://dashboard` | `open "stasis://dashboard"` |
-| **Open Menu Bar Dialog** | `stasis://menu` | `open "stasis://menu"` |
-| **Get Battery Status** | `stasis://status` | `open "stasis://status"` |
-| **Set Charge Limit** | `stasis://charge-limit?value=80` | `open "stasis://charge-limit?value=80"` |
-| **Toggle Top-Up to 100%** * | `stasis://topup?enable=true` | `open "stasis://topup?enable=true"` |
-| **Toggle Sailing Mode** * | `stasis://sailing?enable=true` | `open "stasis://sailing?enable=true"` |
-| **Set Sailing Mode Range** * | `stasis://sailing-limit?value=5` | `open "stasis://sailing-limit?value=5"` |
-| **Toggle Force Discharge** * | `stasis://force-discharge?enable=true` | `open "stasis://force-discharge?enable=true"` |
-| **Start Battery Calibration** | `stasis://calibrate?action=start` | `open "stasis://calibrate?action=start"` |
-| **Cancel Battery Calibration**| `stasis://calibrate?action=cancel`| `open "stasis://calibrate?action=cancel"`|
-| **Toggle Heat Protection** | `stasis://heat-protection?enable=true` | `open "stasis://heat-protection?enable=true"` |
-| **Set Heat Protection Limit** | `stasis://heat-protection-limit?value=35` | `open "stasis://heat-protection-limit?value=35"` |
-| **Toggle MagSafe LED Control**| `stasis://magsafe-led?enable=true` | `open "stasis://magsafe-led?enable=true"` |
-
----
-
-## 5. Visual Notifications & Feedback
-
-Whenever any `stasis://` command is triggered, Stasis delivers a clean macOS **Desktop Notification** confirming the action and displaying real-time system power metrics (battery percentage, wattage, temperature, and health).
-
----
-
-## 6. Native App Intents & Xcode Development
-
-For developers compiling Stasis locally in Xcode (or for future builds signed with an Apple Developer ID certificate), all **12 native App Intents** (`Stasis/Intents/*.swift`) remain fully functional and available inside Siri and the Shortcuts App Intent library.
+With this option the script checks the build's signature, signing teams and metadata for **Get Battery Status** and **Start Battery Calibration** before replacing the app. Without it, Xcode uses the project's signing settings. To test native dispatch, run the built-in **Get Battery Status** action in Shortcuts and check its result. Signature and metadata checks alone cannot confirm that macOS will run the action.

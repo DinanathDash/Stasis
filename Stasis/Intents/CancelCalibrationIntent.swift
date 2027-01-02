@@ -7,7 +7,8 @@ struct CancelCalibrationIntent: AppIntent {
     static let openAppWhenRun: Bool = true
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        CalibrationShortcut.cancelPendingStarts()
         guard let appDelegate = AppDelegate.shared,
               let (_, _, _, calibrationManager) = await appDelegate.ensureServicesReady()
         else {

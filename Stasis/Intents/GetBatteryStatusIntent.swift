@@ -8,7 +8,7 @@ struct GetBatteryStatusIntent: AppIntent {
     static let openAppWhenRun: Bool = true
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         guard let appDelegate = AppDelegate.shared,
               let (batteryService, _, viewModel, _) = await appDelegate.ensureServicesReady()
         else {
@@ -61,7 +61,7 @@ struct GetBatteryStatusIntent: AppIntent {
     }
 
     @MainActor
-    private static func waitForInitialMetrics(on batteryService: BatteryService) async {
+    static func waitForInitialMetrics(on batteryService: BatteryService) async {
         guard !batteryService.metrics.hasPowerSourceData else { return }
 
         let gate = MetricsWaitGate()
@@ -129,6 +129,7 @@ struct GetBatteryStatusIntent: AppIntent {
 
 enum CustomIntentError: Swift.Error, CustomLocalizedStringResourceConvertible {
     case stasisNotReady
+    case calibrationUnavailable
     case invalidLimit(Int)
     case unsupportedOnOS(LocalizedStringResource)
 
@@ -136,6 +137,8 @@ enum CustomIntentError: Swift.Error, CustomLocalizedStringResourceConvertible {
         switch self {
         case .stasisNotReady:
             return "Stasis services are not ready or running."
+        case .calibrationUnavailable:
+            return "Battery calibration is not supported on this device."
         case let .invalidLimit(value):
             return "Charge limit \(value.formattedPercentage) is invalid. Must be between 50 and 100."
         case let .unsupportedOnOS(feature):

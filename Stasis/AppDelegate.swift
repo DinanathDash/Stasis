@@ -4,6 +4,25 @@ import Defaults
 import IOKit
 import Observation
 
+struct LaunchURLQueue {
+    private var pending: [URL] = []
+    private var handler: ((URL) -> Void)?
+
+    mutating func receive(_ urls: [URL]) {
+        guard let handler else {
+            pending.append(contentsOf: urls)
+            return
+        }
+        urls.forEach(handler)
+    }
+
+    mutating func startDelivery(_ handler: @escaping (URL) -> Void) {
+        self.handler = handler
+        pending.forEach(handler)
+        pending.removeAll()
+    }
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusBarManager: StatusBarManager!
     private var batteryService: BatteryService!
@@ -20,6 +39,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var adapterObservation: Task<Void, Never>?
     private var significantEnergyObservation: Task<Void, Never>?
     private var startupTask: Task<Void, Never>?
+    private var shortcutURLs = LaunchURLQueue()
     private var didWakeObserver: NSObjectProtocol?
     private var isMenuOpen = false
     private var needsMenuRebuild = false
@@ -112,12 +132,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.setupMenu()
             self.updaterManager.start()
         }
+
+        // AppKit can deliver launch URLs before ensureServicesReady has a startup task to await.
+        shortcutURLs.startDelivery { url in
+            StasisURLHandler.shared.handleURL(url)
+        }
     }
 
     func application(_: NSApplication, open urls: [URL]) {
-        for url in urls {
-            StasisURLHandler.shared.handleURL(url)
-        }
+        shortcutURLs.receive(urls)
     }
 
     @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent _: NSAppleEventDescriptor) {
@@ -126,7 +149,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else {
             return
         }
-        StasisURLHandler.shared.handleURL(url)
+        shortcutURLs.receive([url])
     }
 
     static var isRestarting = false

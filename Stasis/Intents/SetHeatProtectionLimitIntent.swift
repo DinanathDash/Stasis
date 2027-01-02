@@ -16,7 +16,7 @@ struct SetHeatProtectionLimitIntent: AppIntent {
     var temperatureC: Int
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         guard let appDelegate = AppDelegate.shared,
               let (batteryService, chargeManager, _, _) = await appDelegate.ensureServicesReady()
         else {
