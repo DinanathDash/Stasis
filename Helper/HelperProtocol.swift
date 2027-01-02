@@ -2,7 +2,8 @@ import Foundation
 
 @objc protocol HelperProtocol {
     func readBatteryMetrics(
-        reply: @escaping @Sendable (Double, Double, Double, String?) -> Void
+        includeProcessorPower: Bool,
+        reply: @escaping @Sendable (Double, Double, Double, NSNumber?, String?) -> Void
     )
     func readAdapterMetrics(
         reply: @escaping @Sendable (Double, Double, Double, String?) -> Void

@@ -167,7 +167,7 @@ class MenuBuilder {
 
         if Defaults[.showPowerDistribution] {
             items.append(
-                createMenuItem(
+                createDynamicMenuItem(
                     view: PowerSankeyViewWrapper(viewModel: viewModel)
                 )
             )

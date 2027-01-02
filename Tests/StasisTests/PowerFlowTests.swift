@@ -40,23 +40,36 @@ final class PowerFlowTests: XCTestCase {
         XCTAssertNil(PowerFlow(adapter: 10, battery: 0, ports: [], processor: 0)?.processor)
     }
 
-    func testMixedInputsKeepTheirRatioAndMeetAtMac() {
+    func testMixedInputsKeepTheirRatioAndSpacingAtMac() {
         let bands = PowerFlow.bands(watts: [8, 30], height: 144, gap: 20)
         XCTAssertEqual(bands[0].height / bands[1].height, 8.0 / 30.0, accuracy: 0.001)
-        XCTAssertEqual(bands[0].packedY + bands[0].height / 2,
-                       bands[1].packedY - bands[1].height / 2, accuracy: 0.001)
+        XCTAssertEqual(bands[1].packedY - bands[1].height / 2
+                       - (bands[0].packedY + bands[0].height / 2), 3, accuracy: 0.001)
         let group = PowerFlow.Band.group(bands)
         XCTAssertEqual(group.midY, 72, accuracy: 0.001)
-        XCTAssertEqual(group.height, 124, accuracy: 0.001)
+        XCTAssertEqual(group.height, 127, accuracy: 0.001)
     }
 
-    func testSmallOutputsStayLegibleWithinMenu() {
-        let bands = PowerFlow.bands(watts: [35, 8, 8, 6, 3], height: 144, gap: 5)
-        XCTAssertTrue(bands.allSatisfy { $0.height >= 22 })
-        XCTAssertEqual(bands[4].midY + bands[4].height / 2, 144, accuracy: 0.001)
+    func testChargingAndMacInletStaySeparatedWithTwoPorts() {
+        let height = PowerFlow.diagramHeight(rows: 5, minimum: 144)
+        let bands = PowerFlow.bands(watts: [35, 8, 8, 6, 3], height: height, gap: 5)
         let mac = PowerFlow.Band.group(Array(bands[1...2]))
-        XCTAssertEqual(mac.height, bands[1].height + bands[2].height, accuracy: 0.001)
-        XCTAssertGreaterThan(mac.midY - mac.height / 2, bands[0].midY + bands[0].height / 2)
-        XCTAssertLessThan(mac.midY + mac.height / 2, bands[3].midY - bands[3].height / 2)
+        let inlets = [bands[0], mac, bands[3], bands[4]]
+        for (upper, lower) in zip(inlets, inlets.dropFirst()) {
+            let halfHeights = (upper.height + lower.height) / 2
+            XCTAssertGreaterThanOrEqual(lower.packedY - upper.packedY - halfHeights, 3)
+            XCTAssertGreaterThanOrEqual(lower.midY - upper.midY - halfHeights, 3)
+        }
+        XCTAssertGreaterThan(bands[0].height, mac.height)
+        XCTAssertEqual(bands[4].midY + bands[4].height / 2, height, accuracy: 0.001)
+    }
+
+    func testSmallOutputsKeepIconPadding() {
+        for rows in 2...5 {
+            let height = PowerFlow.diagramHeight(rows: rows, minimum: 121)
+            let watts = [100.0] + Array(repeating: 1.0, count: rows - 1)
+            let bands = PowerFlow.bands(watts: watts, height: height, gap: rows > 3 ? 5 : 10)
+            XCTAssertTrue(bands.allSatisfy { $0.height >= 26 })
+        }
     }
 }

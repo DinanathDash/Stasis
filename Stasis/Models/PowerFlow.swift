@@ -58,10 +58,15 @@ extension PowerFlow {
             }
             let top = first.midY - first.height / 2
             let bottom = last.midY + last.height / 2
-            let height = bands.reduce(0.0) { $0 + $1.height }
-            return Band(height: height, midY: (top + bottom) / 2,
-                        packedY: first.packedY + (height - first.height) / 2)
+            let packedTop = first.packedY - first.height / 2
+            let packedBottom = last.packedY + last.height / 2
+            return Band(height: packedBottom - packedTop, midY: (top + bottom) / 2,
+                        packedY: (packedTop + packedBottom) / 2)
         }
+    }
+
+    static func diagramHeight(rows: Int, minimum: CGFloat) -> CGFloat {
+        max(minimum, CGFloat(rows) * 38)
     }
 
     /// Reserve just enough height for small loads to fit an icon and label.
@@ -70,7 +75,10 @@ extension PowerFlow {
         guard !watts.isEmpty else { return [] }
         let available = height - CGFloat(watts.count - 1) * gap
         var remaining = available
-        let minimum = min(22, available / CGFloat(watts.count))
+        let minimum = min(26, available / CGFloat(watts.count))
+        // Preserve a visible gutter even where several streams share a node.
+        let packedGap = min(3, gap)
+        let inset = CGFloat(watts.count - 1) * (gap - packedGap) / 2
         var sizes = Array(repeating: 0.0, count: watts.count)
         let order = watts.indices.sorted { watts[$0] < watts[$1] }
         for (index, i) in order.enumerated() {
@@ -82,7 +90,7 @@ extension PowerFlow {
         return sizes.enumerated().map { index, size in
             defer { y += size }
             return Band(height: size, midY: y + size / 2 + CGFloat(index) * gap,
-                        packedY: y + size / 2 + (height - available) / 2)
+                        packedY: y + size / 2 + inset + CGFloat(index) * packedGap)
         }
     }
 }

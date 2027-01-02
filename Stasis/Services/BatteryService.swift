@@ -196,7 +196,6 @@ class BatteryService {
         confirmationSamples: 2
     )
     private var latestIOKitIsCharging: Bool = false
-    @ObservationIgnored private var processorSampler: ProcessorPowerSampler?
     private var isSMCPollInFlight: Bool = false
 
     private nonisolated let logger = StasisLog(category: "BatteryService")
@@ -301,9 +300,6 @@ class BatteryService {
         }
 
         logger.info("Enabling fast SMC polling")
-        if Defaults[.showPowerDistribution] {
-            processorSampler = ProcessorPowerSampler()
-        }
         ioKitService.setFastRefresh(true)
         confirmationPollTask?.cancel()
         confirmationPollTask = nil
@@ -368,7 +364,6 @@ class BatteryService {
         logger.info("Disabling fast SMC polling")
         smcPollTask?.cancel()
         smcPollTask = nil
-        processorSampler = nil
         ioKitService.setFastRefresh(false)
     }
 
@@ -387,7 +382,9 @@ class BatteryService {
                     return
                 }
 
-                helper.readBatteryMetrics { batteryVoltage, batteryCurrent, batteryPower, errorMsg in
+                let includeProcessorPower = smcPollTask != nil && Defaults[.showPowerDistribution]
+                helper.readBatteryMetrics(includeProcessorPower: includeProcessorPower) {
+                    batteryVoltage, batteryCurrent, batteryPower, processorPower, errorMsg in
                     if let errorMsg = errorMsg {
                         logger.error("SMC battery read failed in helper: \(errorMsg)")
                         gate.finish(returning: nil)
@@ -396,7 +393,8 @@ class BatteryService {
                             returning: SMCBatteryReading(
                                 batteryVoltage: batteryVoltage,
                                 batteryCurrent: batteryCurrent,
-                                batteryPower: batteryPower
+                                batteryPower: batteryPower,
+                                processorPower: processorPower?.doubleValue
                             )
                         )
                     }
@@ -460,7 +458,7 @@ class BatteryService {
 
         var updatedBattery = metrics
         updatedBattery.hasPowerReading = true
-        updatedBattery.processorPower = processorSampler?.watts()
+        updatedBattery.processorPower = batteryReading.processorPower
         updatedBattery.batteryVoltage = batteryReading.batteryVoltage
         updatedBattery.batteryCurrent = batteryReading.batteryCurrent
         updatedBattery.batteryPower = batteryReading.batteryPower
